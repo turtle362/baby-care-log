@@ -1,0 +1,103 @@
+/**
+ * 產生給家長看的每日報告。
+ * 原則：沒有填寫的項目就不出現，不留空白欄位；
+ * 需要注意的事情集中在最後，用字平實不製造恐慌。
+ */
+
+import type { AnyRecord, Baby, DateKey, DayMeta, Settings, SupplyItem } from '../types'
+import { formatDuration, formatShortDate } from './datetime'
+import { displayAtOf, reportLineOf } from './describe'
+import { SUPPLY_ITEM, WEATHER, labelOf } from './labels'
+import { buildDaySummary, type DaySummary } from './summary'
+
+export interface ReportInput {
+  baby: Baby
+  dateKey: DateKey
+  records: AnyRecord[]
+  meta: DayMeta | null
+  supplies: SupplyItem[]
+  settings: Settings
+  now?: number
+}
+
+export interface ReportResult {
+  title: string
+  lines: string[]
+  text: string
+  summary: DaySummary
+}
+
+function supplyLabel(s: SupplyItem): string {
+  const base = labelOf(SUPPLY_ITEM, s.item, s.itemOther)
+  const extra = [s.qty, s.remaining].filter(Boolean).join('／')
+  return extra ? `${base}（${extra}）` : base
+}
+
+export function buildReport(input: ReportInput): ReportResult {
+  const { baby, dateKey, records, meta, supplies, settings } = input
+  const now = input.now ?? Date.now()
+  const summary = buildDaySummary(records, meta, supplies, settings)
+
+  const title = `${baby.nickname} ${formatShortDate(dateKey)}生活紀錄`
+  const lines: string[] = []
+
+  // 天氣
+  if (summary.weather) {
+    lines.push(`天氣：${labelOf(WEATHER, summary.weather, summary.weatherOther)}`)
+  }
+
+  // 依時間排列的紀錄，睡眠中的那筆也會出現
+  const sorted = [...records].sort((a, b) => displayAtOf(a) - displayAtOf(b))
+  for (const r of sorted) {
+    lines.push(reportLineOf(r, settings, now))
+  }
+
+  // 統計區
+  const stats: string[] = []
+  if (summary.milkCount > 0) {
+    stats.push(`今日共喝奶 ${summary.milkCount} 次，總計 ${summary.milkTotalMl} ml`)
+  }
+  if (summary.peeCount > 0 || summary.poopCount > 0) {
+    const bits: string[] = []
+    if (summary.peeCount > 0) bits.push(`尿尿 ${summary.peeCount} 次`)
+    if (summary.poopCount > 0) bits.push(`排便 ${summary.poopCount} 次`)
+    stats.push(`今日${bits.join('、')}`)
+  }
+  if (summary.sleepTotalMs > 0) {
+    stats.push(`今日睡眠共 ${formatDuration(summary.sleepTotalMs)}`)
+  }
+  if (summary.moodLabels.length) {
+    stats.push(`今日情緒：${summary.moodLabels.join('、')}`)
+  }
+  if (summary.healthLabels.length) {
+    stats.push(`健康狀況：${summary.healthLabels.join('、')}`)
+  }
+  if (summary.maxTemp) {
+    stats.push(`今日最高體溫：${summary.maxTemp.celsius.toFixed(1)}°C`)
+  }
+  if (summary.dayNote) {
+    stats.push(`今日備註：${summary.dayNote}`)
+  }
+  if (stats.length) {
+    lines.push('')
+    lines.push(...stats)
+  }
+
+  // 需要注意
+  if (summary.attention.length) {
+    lines.push('')
+    lines.push('【需要留意】')
+    for (const a of summary.attention) lines.push(`・${a}`)
+    lines.push('以上為托育觀察紀錄，若有疑慮請諮詢醫療專業人員。')
+  }
+
+  // 待補充用品
+  const pending = summary.pendingSupplies.filter((s) => s.status !== 'done')
+  if (pending.length) {
+    lines.push('')
+    lines.push(`請家長補充：${pending.map(supplyLabel).join('、')}`)
+  }
+
+  const text = [title, ...lines].join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return { title, lines, text, summary }
+}

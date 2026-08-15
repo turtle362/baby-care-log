@@ -130,24 +130,52 @@ export const PERIOD_LABEL: Record<Period, string> = {
 
 export const PERIOD_ORDER: Period[] = ['morning', 'noon', 'evening', 'night']
 
-/** 由出生日期算出年齡文字，例如 '1歲2個月' */
+/** 由出生日期算出年齡文字，例如 '3歲5個月25天' */
 export function formatAge(birthday: string | undefined, now: number = Date.now()): string | null {
   if (!birthday) return null
   const [by, bm, bd] = birthday.split('-').map(Number)
-  if (!by || !bm || !bd) return null
-  const t = toTaipei(now)
-  let months = (t.year - by) * 12 + (t.month - bm)
-  if (t.day < bd) months -= 1
-  if (months < 0) return null
-  if (months === 0) {
-    const days = Math.floor((now - epochFrom(birthday, 0, 0)) / 86400000)
-    return `${Math.max(days, 0)}天`
+  if (!by || !bm || !bd || !Number.isFinite(now)) return null
+
+  // 防止損壞的備份資料（例如 2026-02-31）被 Date 自動進位後算出錯誤年齡。
+  const birthDate = new Date(Date.UTC(by, bm - 1, bd))
+  if (
+    birthDate.getUTCFullYear() !== by ||
+    birthDate.getUTCMonth() + 1 !== bm ||
+    birthDate.getUTCDate() !== bd
+  ) {
+    return null
   }
+
+  const t = toTaipei(now)
+  const todayUtc = Date.UTC(t.year, t.month - 1, t.day)
+  const birthUtc = birthDate.getTime()
+  if (birthUtc > todayUtc) return null
+
+  // 每個月齡週期都從原始生日推算；若該月沒有相同日期，就採當月最後一天。
+  // 例如 1 月 31 日到 2 月 28 日算滿 1 個月，閏日生日到隔年 2 月 28 日算滿 1 歲。
+  const anniversaryOf = (completedMonths: number) => {
+    const monthIndex = bm - 1 + completedMonths
+    const year = by + Math.floor(monthIndex / 12)
+    const month = monthIndex % 12
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+    return Date.UTC(year, month, Math.min(bd, lastDay))
+  }
+
+  let months = (t.year - by) * 12 + (t.month - bm)
+  let anniversaryUtc = anniversaryOf(months)
+  if (anniversaryUtc > todayUtc) {
+    months -= 1
+    anniversaryUtc = anniversaryOf(months)
+  }
+  if (months < 0) return null
+
+  const days = Math.max(0, Math.floor((todayUtc - anniversaryUtc) / 86400000))
+
   const y = Math.floor(months / 12)
   const m = months % 12
-  if (y === 0) return `${m}個月`
-  if (m === 0) return `${y}歲`
-  return `${y}歲${m}個月`
+  if (y === 0 && m === 0) return `${days}天`
+  if (y === 0) return `${m}個月${days}天`
+  return `${y}歲${m}個月${days}天`
 }
 
 /** 產生檔名用的時間戳，例如 20260725-1432 */

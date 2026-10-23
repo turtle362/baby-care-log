@@ -87,6 +87,10 @@ export interface DaySummary {
   attention: string[]
 }
 
+export function hasDayMetaContent(meta: DayMeta | null | undefined): boolean {
+  return Boolean(meta?.weather || meta?.weatherOther?.trim() || meta?.note?.trim())
+}
+
 function isType<T extends AnyRecord['type']>(r: AnyRecord, t: T): r is CareRecord<T> {
   return r.type === t
 }

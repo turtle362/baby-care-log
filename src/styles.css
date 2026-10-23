@@ -19,7 +19,7 @@
   --bg-soft: #f6efe7;
   --card: #ffffff;
   --line: #e6dcd0;
-  --line-strong: #d3c4b2;
+  --line-strong: #8b7a6a;
 
   --text: #2f2a26;
   --text-2: #5f5348; /* 次要文字仍保持足夠對比，不使用淺灰 */
@@ -252,6 +252,7 @@ html[data-font='large'] .bottom-nav button .nav-icon {
   border: 2px solid transparent;
   transition: transform 0.06s ease, filter 0.15s ease;
   width: 100%;
+  min-width: 0;
   text-align: center;
 }
 
@@ -1420,12 +1421,22 @@ html[data-font='large'] .quick-btn .q-icon {
 
   .calendar .btn-row {
     gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .calendar .btn-row > * {
+    flex: 1 1 92px;
+    min-width: 0;
   }
 
   .calendar .btn-sm {
     padding-left: 4px;
     padding-right: 4px;
     font-size: var(--fs-xs);
+  }
+
+  .choice-grid.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

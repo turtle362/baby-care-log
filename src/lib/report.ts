@@ -5,7 +5,7 @@
  */
 
 import type { AnyRecord, Baby, DateKey, DayMeta, Settings, SupplyItem } from '../types'
-import { formatDuration, formatShortDate } from './datetime'
+import { formatDuration, formatShortDate, todayKey } from './datetime'
 import { displayAtOf, reportLineOf } from './describe'
 import { SUPPLY_ITEM, WEATHER, labelOf } from './labels'
 import { buildDaySummary, type DaySummary } from './summary'
@@ -18,6 +18,7 @@ export interface ReportInput {
   supplies: SupplyItem[]
   settings: Settings
   now?: number
+  isToday?: boolean
 }
 
 export interface ReportResult {
@@ -36,6 +37,8 @@ function supplyLabel(s: SupplyItem): string {
 export function buildReport(input: ReportInput): ReportResult {
   const { baby, dateKey, records, meta, supplies, settings } = input
   const now = input.now ?? Date.now()
+  const isToday = input.isToday ?? dateKey === todayKey(now)
+  const dayLabel = isToday ? '今日' : '當天'
   const summary = buildDaySummary(records, meta, supplies, settings)
 
   const title = `${baby.nickname} ${formatShortDate(dateKey)}生活紀錄`
@@ -49,34 +52,34 @@ export function buildReport(input: ReportInput): ReportResult {
   // 依時間排列的紀錄，睡眠中的那筆也會出現
   const sorted = [...records].sort((a, b) => displayAtOf(a) - displayAtOf(b))
   for (const r of sorted) {
-    lines.push(reportLineOf(r, settings, now))
+    lines.push(reportLineOf(r, settings, { now, isCurrentDay: isToday }))
   }
 
   // 統計區
   const stats: string[] = []
   if (summary.milkCount > 0) {
-    stats.push(`今日共喝奶 ${summary.milkCount} 次，總計 ${summary.milkTotalMl} ml`)
+    stats.push(`${dayLabel}共喝奶 ${summary.milkCount} 次，總計 ${summary.milkTotalMl} ml`)
   }
   if (summary.peeCount > 0 || summary.poopCount > 0) {
     const bits: string[] = []
     if (summary.peeCount > 0) bits.push(`尿尿 ${summary.peeCount} 次`)
     if (summary.poopCount > 0) bits.push(`排便 ${summary.poopCount} 次`)
-    stats.push(`今日${bits.join('、')}`)
+    stats.push(`${dayLabel}${bits.join('、')}`)
   }
   if (summary.sleepTotalMs > 0) {
-    stats.push(`今日睡眠共 ${formatDuration(summary.sleepTotalMs)}`)
+    stats.push(`${dayLabel}睡眠共 ${formatDuration(summary.sleepTotalMs)}`)
   }
   if (summary.moodLabels.length) {
-    stats.push(`今日情緒：${summary.moodLabels.join('、')}`)
+    stats.push(`${dayLabel}情緒：${summary.moodLabels.join('、')}`)
   }
   if (summary.healthLabels.length) {
     stats.push(`健康狀況：${summary.healthLabels.join('、')}`)
   }
   if (summary.maxTemp) {
-    stats.push(`今日最高體溫：${summary.maxTemp.celsius.toFixed(1)}°C`)
+    stats.push(`${dayLabel}最高體溫：${summary.maxTemp.celsius.toFixed(1)}°C`)
   }
   if (summary.dayNote) {
-    stats.push(`今日備註：${summary.dayNote}`)
+    stats.push(`${dayLabel}備註：${summary.dayNote}`)
   }
   if (stats.length) {
     lines.push('')

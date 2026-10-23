@@ -2,7 +2,7 @@
 
 import { PERIOD_LABEL, PERIOD_ORDER, periodOf } from '../lib/datetime'
 import { describeRecord, displayAtOf, timeTextOf, titleOf } from '../lib/describe'
-import type { AnyRecord, HealthData, MealData, MedData, PoopData, Period, Settings, TempData } from '../types'
+import type { AnyRecord, HealthData, MealData, MedData, PoopData, Period, Settings, SleepData, TempData } from '../types'
 import { tempLevel } from '../lib/labels'
 
 const PERIOD_ICON: Record<Period, string> = {
@@ -38,12 +38,14 @@ export function Timeline({
   settings,
   now,
   onEdit,
+  historical = false,
   emptyText = '今天還沒有紀錄，按上面的大按鈕就可以開始記錄。',
 }: {
   records: AnyRecord[]
   settings: Settings
   now: number
   onEdit?: (r: AnyRecord) => void
+  historical?: boolean
   emptyText?: string
 }) {
   if (records.length === 0) {
@@ -75,7 +77,9 @@ export function Timeline({
             {PERIOD_LABEL[p]}
           </h3>
           {groups.get(p)!.map((r) => {
-            const { icon, label } = titleOf(r)
+            const unfinishedHistoricalSleep = historical && r.type === 'sleep' && !(r.data as SleepData).endAt
+            const { icon, label: defaultLabel } = titleOf(r)
+            const label = unfinishedHistoricalSleep ? '睡覺' : defaultLabel
             const flagged = isFlagged(r, settings)
             return (
               <div key={r.id} className={`timeline-item${flagged ? ' is-flagged' : ''}`}>
@@ -92,7 +96,9 @@ export function Timeline({
                       </span>
                     )}
                   </div>
-                  <div className="t-desc">{describeRecord(r, settings, now)}</div>
+                  <div className="t-desc">
+                    {unfinishedHistoricalSleep ? '尚未記錄起床時間' : describeRecord(r, settings, now)}
+                  </div>
                   {r.note && <div className="t-note">備註：{r.note}</div>}
                 </div>
                 {onEdit && (

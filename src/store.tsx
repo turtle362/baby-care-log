@@ -307,127 +307,138 @@ export function useApp(): AppContextValue {
 /** 讀取某位寶寶某一天的紀錄，資料變更時自動重新查詢 */
 export function useDayRecords(babyId: ID | undefined, dateKey: DateKey) {
   const { revision } = useApp()
+  const [attempt, setAttempt] = useState(0)
   const queryKey = babyId ? `${babyId}__${dateKey}` : ''
-  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean }>({
+  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean; error: string | null }>({
     key: '',
     records: [],
     loading: true,
+    error: null,
   })
 
   useEffect(() => {
     let cancelled = false
     if (!babyId) {
-      setState({ key: '', records: [], loading: false })
+      setState({ key: '', records: [], loading: false, error: null })
       return
     }
-    setState({ key: queryKey, records: [], loading: true })
+    setState({ key: queryKey, records: [], loading: true, error: null })
     recordsDB
       .byDay(babyId, dateKey)
       .then((rs) => {
         if (cancelled) return
         rs.sort((a, b) => a.at - b.at || a.createdAt - b.createdAt)
-        setState({ key: queryKey, records: rs, loading: false })
+        setState({ key: queryKey, records: rs, loading: false, error: null })
       })
       .catch((e) => {
         console.error(e)
-        if (!cancelled) setState({ key: queryKey, records: [], loading: false })
+        if (!cancelled) setState({ key: queryKey, records: [], loading: false, error: '無法讀取紀錄' })
       })
     return () => {
       cancelled = true
     }
-  }, [babyId, dateKey, queryKey, revision])
+  }, [attempt, babyId, dateKey, queryKey, revision])
 
-  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId) }
-  return { records: state.records, loading: state.loading }
+  const retry = () => setAttempt((value) => value + 1)
+  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId), error: null, retry }
+  return { records: state.records, loading: state.loading, error: state.error, retry }
 }
 
 /** 讀取某位寶寶某一天的每日基本資料（天氣、備註） */
 export function useDayMeta(babyId: ID | undefined, dateKey: DateKey) {
   const { revision } = useApp()
+  const [attempt, setAttempt] = useState(0)
   const queryKey = babyId ? `${babyId}__${dateKey}` : ''
-  const [state, setState] = useState<{ key: string; meta: DayMeta | null; loading: boolean }>({
+  const [state, setState] = useState<{ key: string; meta: DayMeta | null; loading: boolean; error: string | null }>({
     key: '',
     meta: null,
     loading: true,
+    error: null,
   })
 
   useEffect(() => {
     let cancelled = false
     if (!babyId) {
-      setState({ key: '', meta: null, loading: false })
+      setState({ key: '', meta: null, loading: false, error: null })
       return
     }
-    setState({ key: queryKey, meta: null, loading: true })
+    setState({ key: queryKey, meta: null, loading: true, error: null })
     dayMetasDB
       .get(`${babyId}__${dateKey}`)
       .then((m) => {
-        if (!cancelled) setState({ key: queryKey, meta: m ?? null, loading: false })
+        if (!cancelled) setState({ key: queryKey, meta: m ?? null, loading: false, error: null })
       })
       .catch((e) => {
         console.error(e)
-        if (!cancelled) setState({ key: queryKey, meta: null, loading: false })
+        if (!cancelled) setState({ key: queryKey, meta: null, loading: false, error: '無法讀取每日資料' })
       })
     return () => {
       cancelled = true
     }
-  }, [babyId, dateKey, queryKey, revision])
+  }, [attempt, babyId, dateKey, queryKey, revision])
 
-  if (state.key !== queryKey) return { meta: null, loading: Boolean(babyId) }
-  return { meta: state.meta, loading: state.loading }
+  const retry = () => setAttempt((value) => value + 1)
+  if (state.key !== queryKey) return { meta: null, loading: Boolean(babyId), error: null, retry }
+  return { meta: state.meta, loading: state.loading, error: state.error, retry }
 }
 
 /** 讀取日期區間內的紀錄，供歷史日曆使用 */
 export function useRangeRecords(babyId: ID | undefined, fromKey: DateKey, toKey: DateKey) {
   const { revision } = useApp()
+  const [attempt, setAttempt] = useState(0)
   const queryKey = babyId ? `${babyId}__${fromKey}__${toKey}` : ''
-  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean }>({
+  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean; error: string | null }>({
     key: '',
     records: [],
     loading: true,
+    error: null,
   })
 
   useEffect(() => {
     let cancelled = false
     if (!babyId) {
-      setState({ key: '', records: [], loading: false })
+      setState({ key: '', records: [], loading: false, error: null })
       return
     }
-    setState({ key: queryKey, records: [], loading: true })
+    setState({ key: queryKey, records: [], loading: true, error: null })
     recordsDB
       .byRange(babyId, fromKey, toKey)
       .then((rs) => {
-        if (!cancelled) setState({ key: queryKey, records: rs, loading: false })
+        if (!cancelled) setState({ key: queryKey, records: rs, loading: false, error: null })
       })
       .catch((e) => {
         console.error(e)
-        if (!cancelled) setState({ key: queryKey, records: [], loading: false })
+        if (!cancelled) setState({ key: queryKey, records: [], loading: false, error: '無法讀取日曆紀錄' })
       })
     return () => {
       cancelled = true
     }
-  }, [babyId, fromKey, toKey, queryKey, revision])
+  }, [attempt, babyId, fromKey, toKey, queryKey, revision])
 
-  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId) }
-  return { records: state.records, loading: state.loading }
+  const retry = () => setAttempt((value) => value + 1)
+  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId), error: null, retry }
+  return { records: state.records, loading: state.loading, error: state.error, retry }
 }
 
 /** 讀取日期區間內的天氣／每日備註，讓只有每日資料的日期也會出現在日曆上。 */
 export function useRangeDayMetas(babyId: ID | undefined, fromKey: DateKey, toKey: DateKey) {
   const { revision } = useApp()
+  const [attempt, setAttempt] = useState(0)
   const queryKey = babyId ? `${babyId}__${fromKey}__${toKey}` : ''
-  const [state, setState] = useState<{ key: string; metas: DayMeta[]; loading: boolean }>({
+  const [state, setState] = useState<{ key: string; metas: DayMeta[]; loading: boolean; error: string | null }>({
     key: '',
     metas: [],
     loading: true,
+    error: null,
   })
 
   useEffect(() => {
     let cancelled = false
     if (!babyId) {
-      setState({ key: '', metas: [], loading: false })
+      setState({ key: '', metas: [], loading: false, error: null })
       return
     }
-    setState({ key: queryKey, metas: [], loading: true })
+    setState({ key: queryKey, metas: [], loading: true, error: null })
     dayMetasDB
       .byBaby(babyId)
       .then((items) => {
@@ -436,19 +447,21 @@ export function useRangeDayMetas(babyId: ID | undefined, fromKey: DateKey, toKey
           key: queryKey,
           metas: items.filter((item) => item.dateKey >= fromKey && item.dateKey <= toKey),
           loading: false,
+          error: null,
         })
       })
       .catch((error) => {
         console.error(error)
-        if (!cancelled) setState({ key: queryKey, metas: [], loading: false })
+        if (!cancelled) setState({ key: queryKey, metas: [], loading: false, error: '無法讀取日曆每日資料' })
       })
     return () => {
       cancelled = true
     }
-  }, [babyId, fromKey, toKey, queryKey, revision])
+  }, [attempt, babyId, fromKey, toKey, queryKey, revision])
 
-  if (state.key !== queryKey) return { metas: [], loading: Boolean(babyId) }
-  return { metas: state.metas, loading: state.loading }
+  const retry = () => setAttempt((value) => value + 1)
+  if (state.key !== queryKey) return { metas: [], loading: Boolean(babyId), error: null, retry }
+  return { metas: state.metas, loading: state.loading, error: state.error, retry }
 }
 
 /** 跨午夜後仍能找到尚未結束的睡眠。 */

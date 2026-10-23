@@ -10,10 +10,9 @@ import {
   formatFullDate,
   monthGrid,
   shiftDateKey,
-  toTaipei,
 } from '../lib/datetime'
 import { RECORD_META } from '../lib/labels'
-import { buildDaySummary } from '../lib/summary'
+import { buildDaySummary, hasDayMetaContent } from '../lib/summary'
 import { useApp, useDayMeta, useDayRecords, useNow, useRangeDayMetas, useRangeRecords } from '../store'
 import type { AnyRecord, DateKey, RecordType } from '../types'
 
@@ -35,14 +34,22 @@ const ALL_TYPES: RecordType[] = [
   'other',
 ]
 
-export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
+export function HistoryScreen({
+  todayKey,
+  selectedDate: selected,
+  onSelectDate,
+  onOpenReport,
+}: {
+  todayKey: DateKey
+  selectedDate: DateKey
+  onSelectDate: (dateKey: DateKey) => void
+  onOpenReport: (dateKey: DateKey) => void
+}) {
   const { currentBaby, settings } = useApp()
   const now = useNow(30000)
 
-  const [selected, setSelected] = useState<DateKey>(todayKey)
   const [month, setMonth] = useState(() => {
-    const p = toTaipei(Date.now())
-    return { year: p.year, month: p.month }
+    return { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) }
   })
   const [typeFilter, setTypeFilter] = useState<RecordType | 'all'>('all')
   const [sheet, setSheet] = useState<{ type: RecordType; record?: AnyRecord | null } | null>(null)
@@ -50,18 +57,39 @@ export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
 
   const monthFrom: DateKey = `${month.year}-${String(month.month).padStart(2, '0')}-01`
   const monthTo: DateKey = `${month.year}-${String(month.month).padStart(2, '0')}-31`
-  const { records: monthRecords, loading: monthLoading } = useRangeRecords(currentBaby?.id, monthFrom, monthTo)
-  const { metas: monthMetas, loading: monthMetasLoading } = useRangeDayMetas(
+  const {
+    records: monthRecords,
+    loading: monthLoading,
+    error: monthRecordsError,
+    retry: retryMonthRecords,
+  } = useRangeRecords(
+    currentBaby?.id,
+    monthFrom,
+    monthTo,
+  )
+  const {
+    metas: monthMetas,
+    loading: monthMetasLoading,
+    error: monthMetasError,
+    retry: retryMonthMetas,
+  } = useRangeDayMetas(
     currentBaby?.id,
     monthFrom,
     monthTo,
   )
 
-  const { records, loading: recordsLoading } = useDayRecords(currentBaby?.id, selected)
-  const { meta, loading: metaLoading } = useDayMeta(currentBaby?.id, selected)
+  const { records, loading: recordsLoading, error: recordsError, retry: retryRecords } = useDayRecords(
+    currentBaby?.id,
+    selected,
+  )
+  const { meta, loading: metaLoading, error: metaError, retry: retryMeta } = useDayMeta(currentBaby?.id, selected)
 
   const daysWithData = useMemo(
-    () => new Set([...monthRecords.map((record) => record.dateKey), ...monthMetas.map((item) => item.dateKey)]),
+    () =>
+      new Set([
+        ...monthRecords.map((record) => record.dateKey),
+        ...monthMetas.filter(hasDayMetaContent).map((item) => item.dateKey),
+      ]),
     [monthRecords, monthMetas],
   )
 
@@ -78,6 +106,10 @@ export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
 
   const cells = useMemo(() => monthGrid(month.year, month.month), [month])
   const dataLoading = recordsLoading || metaLoading
+  const dataError = recordsError ?? metaError
+  const monthError = monthRecordsError ?? monthMetasError
+  const hasDayData = records.length > 0 || hasDayMetaContent(meta)
+  const isHistorical = selected !== todayKey
 
   useEffect(() => {
     setTypeFilter('all')
@@ -85,10 +117,14 @@ export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
     setAddOpen(false)
   }, [currentBaby?.id, selected])
 
+  useEffect(() => {
+    setMonth({ year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) })
+  }, [selected])
+
   if (!currentBaby) return null
 
   const selectDate = (key: DateKey) => {
-    setSelected(key)
+    onSelectDate(key)
     setMonth({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) })
   }
 
@@ -135,7 +171,13 @@ export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
                 type="button"
                 className={classes.join(' ')}
                 onClick={() => selectDate(key)}
-                aria-label={formatFullDate(key)}
+                aria-label={`${formatFullDate(key)}${key === todayKey ? '，今天' : ''}${
+                  !monthLoading && !monthMetasLoading && !monthError
+                    ? daysWithData.has(key)
+                      ? '，有紀錄'
+                      : '，沒有紀錄'
+                    : ''
+                }`}
                 aria-pressed={key === selected}
               >
                 <span>{day}</span>
@@ -164,63 +206,123 @@ export function HistoryScreen({ todayKey }: { todayKey: DateKey }) {
       </div>
 
       {(dataLoading || monthLoading || monthMetasLoading) && (
-        <Notice kind="info" icon="⏳">
-          正在載入這一天的資料…
+        <div role="status">
+          <Notice kind="info" icon="⏳">
+            正在載入 {formatFullDate(selected)} 的資料…
+          </Notice>
+        </div>
+      )}
+
+      {monthError && (
+        <Notice kind="warn">
+          日曆上的紀錄標記暫時無法載入，選定日期的內容仍可正常查看。
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mt-8"
+            onClick={() => {
+              retryMonthRecords()
+              retryMonthMetas()
+            }}
+          >
+            重新載入日曆標記
+          </button>
         </Notice>
       )}
 
-      <Card title={formatFullDate(selected)} icon="📅">
-        <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)} disabled={dataLoading}>
-          ➕ 補登這一天的紀錄
-        </button>
+      {dataError && (
+        <Notice kind="warn">
+          無法讀取這一天的完整資料。目前不會產生或分享報告。
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mt-8"
+            onClick={() => {
+              retryRecords()
+              retryMeta()
+            }}
+          >
+            重新載入這一天
+          </button>
+        </Notice>
+      )}
+
+      <Card title={`${currentBaby.nickname}｜${formatFullDate(selected)}`} icon="📅">
+        <div className="stack-12">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onOpenReport(selected)}
+            disabled={dataLoading || Boolean(dataError) || !hasDayData}
+            aria-describedby={!dataLoading && !dataError && !hasDayData ? 'history-share-help' : undefined}
+          >
+            傳這一天給家長
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setAddOpen(true)}
+            disabled={dataLoading || Boolean(dataError)}
+          >
+            補登這一天的紀錄
+          </button>
+        </div>
+        {!dataLoading && !dataError && !hasDayData && (
+          <p id="history-share-help" className="hint-text" style={{ marginBottom: 0 }}>
+            這一天沒有可傳送的紀錄。先補登後再傳給家長。
+          </p>
+        )}
       </Card>
 
-      <SummaryCard summary={summary} title="這一天的概況" />
+      {!dataLoading && !dataError && (
+        <SummaryCard summary={summary} title="這一天的概況" historical={isHistorical} />
+      )}
 
-      <Card title="紀錄內容" icon="🕐">
-        <div className="field">
-          <span className="field-label">只看哪一種紀錄</span>
-          <div className="choice-grid cols-3">
-            <button
-              type="button"
-              className="choice"
-              aria-pressed={typeFilter === 'all'}
-              onClick={() => setTypeFilter('all')}
-            >
-              <span className="c-icon" aria-hidden="true">
-                📚
-              </span>
-              <span>全部</span>
-            </button>
-            {ALL_TYPES.filter((t) => records.some((r) => r.type === t)).map((t) => (
+      {!dataLoading && !dataError && (
+        <Card title="紀錄內容" icon="🕐">
+          <div className="field">
+            <span className="field-label">只看哪一種紀錄</span>
+            <div className="choice-grid cols-3">
               <button
-                key={t}
                 type="button"
                 className="choice"
-                aria-pressed={typeFilter === t}
-                onClick={() => setTypeFilter(t)}
+                aria-pressed={typeFilter === 'all'}
+                onClick={() => setTypeFilter('all')}
               >
                 <span className="c-icon" aria-hidden="true">
-                  {RECORD_META[t].icon}
+                  📚
                 </span>
-                <span>{RECORD_META[t].label}</span>
+                <span>全部</span>
               </button>
-            ))}
+              {ALL_TYPES.filter((t) => records.some((r) => r.type === t)).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="choice"
+                  aria-pressed={typeFilter === t}
+                  onClick={() => setTypeFilter(t)}
+                >
+                  <span className="c-icon" aria-hidden="true">
+                    {RECORD_META[t].icon}
+                  </span>
+                  <span>{RECORD_META[t].label}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <Timeline
-          records={filtered}
-          settings={settings}
-          now={now}
-          onEdit={dataLoading ? undefined : (r) => setSheet({ type: r.type, record: r })}
-          emptyText={
-            records.length === 0
-              ? '這一天還沒有紀錄。可以按上面的「補登這一天的紀錄」補上。'
-              : '這一天沒有這種紀錄。'
-          }
-        />
-      </Card>
+          <Timeline
+            records={filtered}
+            settings={settings}
+            now={now}
+            historical={isHistorical}
+            onEdit={(r) => setSheet({ type: r.type, record: r })}
+            emptyText={
+              records.length === 0
+                ? '這一天還沒有紀錄。可以按上面的「補登這一天的紀錄」補上。'
+                : '這一天沒有這種紀錄。'
+            }
+          />
+        </Card>
+      )}
 
       <Sheet open={addOpen} title={`補登 ${formatFullDate(selected)}`} icon="➕" onClose={() => setAddOpen(false)}>
         <p className="hint-text" style={{ marginTop: 0, marginBottom: 16 }}>

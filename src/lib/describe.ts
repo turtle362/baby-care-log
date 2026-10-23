@@ -205,12 +205,21 @@ export function timeTextOf(r: AnyRecord): string {
 }
 
 /** 產生報告時使用：時間 + 內容 */
-export function reportLineOf(r: AnyRecord, settings: Settings, now: number = Date.now()): string {
+export function reportLineOf(
+  r: AnyRecord,
+  settings: Settings,
+  options: { now?: number; isCurrentDay?: boolean } = {},
+): string {
+  const now = options.now ?? Date.now()
+  const isCurrentDay = options.isCurrentDay ?? true
   const note = r.note?.replace(/\s+/g, ' ').trim()
   const withNote = (line: string) => (note ? `${line}（備註：${note}）` : line)
   if (r.type === 'sleep') {
     const d = r.data as SleepData
     if (!d.endAt) {
+      if (!isCurrentDay) {
+        return withNote(`${formatTime(d.startAt)} 開始睡覺（尚未記錄起床時間）`)
+      }
       return withNote(
         `${formatTime(d.startAt)} 開始睡覺（尚未起床，已睡${formatDuration(Math.max(0, now - d.startAt))}）`,
       )

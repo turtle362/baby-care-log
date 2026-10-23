@@ -14,9 +14,13 @@ import { formatAge, formatFullDate } from './lib/datetime'
 import { loadDemoData } from './lib/demo'
 import { applyPwaUpdate, subscribeToPwaUpdate } from './lib/pwaUpdate'
 import { AppProvider, useApp, useTodayKey } from './store'
+import type { DateKey } from './types'
 
 type Tab = 'today' | 'history' | 'baby' | 'settings'
-type Overlay = null | 'report' | 'supplies'
+type Overlay =
+  | null
+  | { kind: 'report'; dateKey: DateKey; origin: 'today' | 'history' }
+  | { kind: 'supplies' }
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'today', label: '今天', icon: '🏡' },
@@ -44,6 +48,7 @@ function AppShell() {
 
   const [tab, setTab] = useState<Tab>('today')
   const [overlay, setOverlay] = useState<Overlay>(null)
+  const [historyDate, setHistoryDate] = useState<DateKey | null>(null)
   const [unlocked, setUnlocked] = useState(false)
   const [babyPickerOpen, setBabyPickerOpen] = useState(false)
   const [updateAvailable, setUpdateAvailable] = useState(false)
@@ -72,6 +77,8 @@ function AppShell() {
   }, [settings.pinEnabled])
 
   const title = useMemo(() => {
+    if (overlay?.kind === 'report') return '傳給家長'
+    if (overlay?.kind === 'supplies') return '用品補充'
     switch (tab) {
       case 'today':
         return formatFullDate(todayKey)
@@ -82,7 +89,7 @@ function AppShell() {
       case 'settings':
         return '設定'
     }
-  }, [tab, todayKey])
+  }, [overlay, tab, todayKey])
 
   if (!ready) {
     return <div className="boot-screen">載入中…</div>
@@ -173,18 +180,27 @@ function AppShell() {
             </span>
           </Notice>
         )}
-        {overlay === 'report' && currentBaby ? (
-          <ReportScreen dateKey={todayKey} onBack={() => setOverlay(null)} />
-        ) : overlay === 'supplies' ? (
+        {overlay?.kind === 'report' && currentBaby ? (
+          <ReportScreen
+            dateKey={overlay.dateKey}
+            backLabel={overlay.origin === 'history' ? '回到歷史紀錄' : '回到今天'}
+            onBack={() => setOverlay(null)}
+          />
+        ) : overlay?.kind === 'supplies' ? (
           <SuppliesScreen onBack={() => setOverlay(null)} />
         ) : tab === 'today' ? (
           <TodayScreen
             dateKey={todayKey}
-            onOpenReport={() => setOverlay('report')}
-            onOpenSupplies={() => setOverlay('supplies')}
+            onOpenReport={() => setOverlay({ kind: 'report', dateKey: todayKey, origin: 'today' })}
+            onOpenSupplies={() => setOverlay({ kind: 'supplies' })}
           />
         ) : tab === 'history' ? (
-          <HistoryScreen todayKey={todayKey} />
+          <HistoryScreen
+            todayKey={todayKey}
+            selectedDate={historyDate ?? todayKey}
+            onSelectDate={setHistoryDate}
+            onOpenReport={(dateKey) => setOverlay({ kind: 'report', dateKey, origin: 'history' })}
+          />
         ) : tab === 'baby' ? (
           <BabyScreen />
         ) : (
@@ -197,7 +213,10 @@ function AppShell() {
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key)}
+            onClick={() => {
+              setOverlay(null)
+              setTab(t.key)
+            }}
             aria-current={tab === t.key && overlay === null ? 'page' : undefined}
           >
             <span className="nav-icon" aria-hidden="true">

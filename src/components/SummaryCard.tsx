@@ -17,7 +17,15 @@ function Cell({ label, icon, value, wide }: { label: string; icon: string; value
   )
 }
 
-export function SummaryCard({ summary, title = '今日概況' }: { summary: DaySummary; title?: string }) {
+export function SummaryCard({
+  summary,
+  title = '今日概況',
+  historical = false,
+}: {
+  summary: DaySummary
+  title?: string
+  historical?: boolean
+}) {
   const cells: { label: string; icon: string; value: string; wide?: boolean }[] = []
 
   if (summary.weather) {
@@ -46,7 +54,7 @@ export function SummaryCard({ summary, title = '今日概況' }: { summary: DayS
   if (summary.sleepTotalMs > 0 || summary.ongoingSleep) {
     const parts = []
     if (summary.sleepTotalMs > 0) parts.push(`共 ${formatDuration(summary.sleepTotalMs)}（${summary.sleepCount} 次）`)
-    if (summary.ongoingSleep) parts.push('目前睡眠中')
+    if (summary.ongoingSleep) parts.push(historical ? '尚未記錄起床時間' : '目前睡眠中')
     cells.push({ label: '睡眠', icon: '😴', value: parts.join('・') })
   }
   if (summary.waterCount > 0) {
@@ -64,13 +72,18 @@ export function SummaryCard({ summary, title = '今日概況' }: { summary: DayS
     })
   }
   if (summary.moodLabels.length) {
-    cells.push({ label: '今日情緒', icon: '🙂', value: summary.moodLabels.join('、'), wide: true })
+    cells.push({ label: historical ? '當天情緒' : '今日情緒', icon: '🙂', value: summary.moodLabels.join('、'), wide: true })
   }
   if (summary.healthLabels.length) {
     cells.push({ label: '健康狀況', icon: '🩺', value: summary.healthLabels.join('、'), wide: true })
   }
   if (summary.mealBrief.length) {
-    cells.push({ label: '今日餐點', icon: '🍚', value: summary.mealBrief.filter(Boolean).join('｜') || '已記錄', wide: true })
+    cells.push({
+      label: historical ? '當天餐點' : '今日餐點',
+      icon: '🍚',
+      value: summary.mealBrief.filter(Boolean).join('｜') || '已記錄',
+      wide: true,
+    })
   }
   if (summary.medRecords.length) {
     const names = summary.medRecords.map((m) => {
@@ -83,7 +96,7 @@ export function SummaryCard({ summary, title = '今日概況' }: { summary: DayS
     cells.push({ label: '洗澡', icon: '🛁', value: `${summary.bathCount} 次` })
   }
   if (summary.dayNote) {
-    cells.push({ label: '今日備註', icon: '📝', value: summary.dayNote, wide: true })
+    cells.push({ label: historical ? '當天備註' : '今日備註', icon: '📝', value: summary.dayNote, wide: true })
   }
 
   const pending = summary.pendingSupplies.filter((s) => s.status !== 'done')

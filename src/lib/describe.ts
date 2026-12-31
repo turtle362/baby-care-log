@@ -20,7 +20,8 @@ import type {
   TempData,
   WaterData,
 } from '../types'
-import { formatDuration, formatTime } from './datetime'
+import { formatDuration, formatTime, todayKey } from './datetime'
+import { consumedMilk, sleepInterval } from './care'
 import {
   AMOUNT3,
   DIAPER_CONTENT,
@@ -39,20 +40,14 @@ import {
   SPIT_UP,
   TEMP_LEVEL_LABEL,
   TEMP_METHOD,
-  WAKE_META,
   labelOf,
   labelsOf,
   tempLevel,
 } from './labels'
 
 /** 時間軸上顯示的標題（含起床合併顯示） */
-export function titleOf(r: AnyRecord): { icon: string; label: string } {
-  if (r.type === 'sleep') {
-    const d = r.data as SleepData
-    return d.endAt ? { icon: RECORD_META.sleep.icon, label: '睡覺' } : { icon: '🛌', label: '睡覺中' }
-  }
-  const meta = RECORD_META[r.type]
-  return { icon: meta.icon, label: meta.label }
+export function titleOf(r: AnyRecord): string {
+  return r.type === 'sleep' && !(r.data as SleepData).endAt ? '睡覺中' : RECORD_META[r.type].label
 }
 
 /** 主要內容（不含時間），例如「配方奶 150 ml，已喝完」 */
@@ -69,10 +64,10 @@ export function describeRecord(r: AnyRecord, settings: Settings, now: number = D
     case 'milk': {
       const d = r.data as MilkData
       const kind = labelOf(MILK_KIND, d.kind, d.kindOther)
-      const parts = [`喝${kind} ${d.ml} ml`]
-      if (d.finished) parts.push('已喝完')
-      else if (typeof d.leftMl === 'number' && d.leftMl > 0) parts.push(`剩 ${d.leftMl} ml`)
-      else parts.push('沒喝完')
+      const consumed = consumedMilk(d)
+      const parts = d.finished ? [`喝${kind} ${d.ml} ml`, '已喝完'] : [`準備${kind} ${d.ml} ml`]
+      if (consumed === null) parts.push('沒喝完，剩餘量未記錄')
+      else if (!d.finished) parts.push(`剩 ${d.leftMl} ml，實喝 ${consumed} ml`)
       if (d.spitUp && d.spitUp !== 'none') parts.push(`吐奶${labelOf(SPIT_UP, d.spitUp)}`)
       return parts.join('，')
     }
@@ -113,15 +108,16 @@ export function describeRecord(r: AnyRecord, settings: Settings, now: number = D
 
     case 'water': {
       const d = r.data as WaterData
-      return typeof d.ml === 'number' && d.ml > 0 ? `喝水 ${d.ml} ml` : '喝水'
+      return typeof d.ml === 'number' ? `喝水 ${d.ml} ml` : '喝水'
     }
 
     case 'sleep': {
       const d = r.data as SleepData
       if (!d.endAt) {
+        if (r.dateKey !== todayKey(now) || d.startAt > now) return '尚未記錄起床時間'
         return `睡眠中，已睡 ${formatDuration(Math.max(0, now - d.startAt))}`
       }
-      const parts = [`${formatTime(d.startAt)}～${formatTime(d.endAt)} 睡覺，共${formatDuration(d.endAt - d.startAt)}`]
+      const parts = [`${sleepInterval(d)} 睡覺，共${formatDuration(d.endAt - d.startAt)}`]
       if (d.quality) parts.push(`睡眠${labelOf(SLEEP_QUALITY, d.quality, d.qualityOther)}`)
       return parts.join('，')
     }
@@ -194,8 +190,7 @@ export function displayAtOf(r: AnyRecord): number {
 export function timeTextOf(r: AnyRecord): string {
   if (r.type === 'sleep') {
     const d = r.data as SleepData
-    if (d.endAt) return `${formatTime(d.startAt)}～${formatTime(d.endAt)}`
-    return formatTime(d.startAt)
+    return sleepInterval(d)
   }
   if (r.type === 'med') {
     const d = r.data as MedData
@@ -211,13 +206,13 @@ export function reportLineOf(
   options: { now?: number; isCurrentDay?: boolean } = {},
 ): string {
   const now = options.now ?? Date.now()
-  const isCurrentDay = options.isCurrentDay ?? true
+  const isCurrentDay = options.isCurrentDay ?? r.dateKey === todayKey(now)
   const note = r.note?.replace(/\s+/g, ' ').trim()
   const withNote = (line: string) => (note ? `${line}（備註：${note}）` : line)
   if (r.type === 'sleep') {
     const d = r.data as SleepData
     if (!d.endAt) {
-      if (!isCurrentDay) {
+      if (!isCurrentDay || d.startAt > now) {
         return withNote(`${formatTime(d.startAt)} 開始睡覺（尚未記錄起床時間）`)
       }
       return withNote(
@@ -229,5 +224,3 @@ export function reportLineOf(
   const body = describeRecord(r, settings, now)
   return withNote(`${timeTextOf(r)} ${body}`)
 }
-
-export { WAKE_META }

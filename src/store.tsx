@@ -26,7 +26,7 @@ import {
   suppliesDB,
 } from './db'
 import { DEFAULT_SETTINGS } from './defaults'
-import { dateKeyOf, todayKey } from './lib/datetime'
+import { dateKeyOf, dayRange, shiftDateKey, todayKey } from './lib/datetime'
 import { uid } from './lib/uid'
 import type { AnyRecord, Baby, DateKey, DayMeta, ID, Settings, SupplyItem } from './types'
 
@@ -51,7 +51,6 @@ interface AppContextValue {
   deleteRecord: (id: ID) => Promise<void>
 
   saveDayMeta: (m: DayMeta) => Promise<void>
-  getDayMeta: (babyId: ID, dateKey: DateKey) => Promise<DayMeta | undefined>
 
   saveSupply: (s: SupplyItem) => Promise<void>
   deleteSupply: (id: ID) => Promise<void>
@@ -208,11 +207,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [bump],
   )
 
-  const getDayMeta = useCallback<AppContextValue['getDayMeta']>(
-    (babyId, dateKey) => dayMetasDB.get(`${babyId}__${dateKey}`),
-    [],
-  )
-
   const saveSupply = useCallback<AppContextValue['saveSupply']>(
     async (s) => {
       const toSave = { ...s, updatedAt: Date.now() }
@@ -265,7 +259,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveRecord,
       deleteRecord,
       saveDayMeta,
-      getDayMeta,
       saveSupply,
       deleteSupply,
       updateSettings,
@@ -285,7 +278,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveRecord,
       deleteRecord,
       saveDayMeta,
-      getDayMeta,
       saveSupply,
       deleteSupply,
       updateSettings,
@@ -304,215 +296,98 @@ export function useApp(): AppContextValue {
 
 // ─────────────────────────── 常用的資料 hook ───────────────────────────
 
-/** 讀取某位寶寶某一天的紀錄，資料變更時自動重新查詢 */
-export function useDayRecords(babyId: ID | undefined, dateKey: DateKey) {
+/** 同一個查詢更新時保留畫面；切日期或寶寶時，舊資料不可出現在新標題下。 */
+function useCareQuery<T>(key: string, read: () => Promise<T>, errorMessage: string) {
   const { revision } = useApp()
   const [attempt, setAttempt] = useState(0)
-  const queryKey = babyId ? `${babyId}__${dateKey}` : ''
-  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean; error: string | null }>({
-    key: '',
-    records: [],
-    loading: true,
-    error: null,
-  })
+  const [state, setState] = useState<{ key: string; token: string; data?: T; error?: string }>()
+  const token = `${revision}:${attempt}`
 
   useEffect(() => {
+    if (!key) return
     let cancelled = false
-    if (!babyId) {
-      setState({ key: '', records: [], loading: false, error: null })
-      return
-    }
-    setState({ key: queryKey, records: [], loading: true, error: null })
-    recordsDB
-      .byDay(babyId, dateKey)
-      .then((rs) => {
-        if (cancelled) return
-        rs.sort((a, b) => a.at - b.at || a.createdAt - b.createdAt)
-        setState({ key: queryKey, records: rs, loading: false, error: null })
-      })
-      .catch((e) => {
-        console.error(e)
-        if (!cancelled) setState({ key: queryKey, records: [], loading: false, error: '無法讀取紀錄' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [attempt, babyId, dateKey, queryKey, revision])
-
-  const retry = () => setAttempt((value) => value + 1)
-  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId), error: null, retry }
-  return { records: state.records, loading: state.loading, error: state.error, retry }
-}
-
-/** 讀取某位寶寶某一天的每日基本資料（天氣、備註） */
-export function useDayMeta(babyId: ID | undefined, dateKey: DateKey) {
-  const { revision } = useApp()
-  const [attempt, setAttempt] = useState(0)
-  const queryKey = babyId ? `${babyId}__${dateKey}` : ''
-  const [state, setState] = useState<{ key: string; meta: DayMeta | null; loading: boolean; error: string | null }>({
-    key: '',
-    meta: null,
-    loading: true,
-    error: null,
-  })
-
-  useEffect(() => {
-    let cancelled = false
-    if (!babyId) {
-      setState({ key: '', meta: null, loading: false, error: null })
-      return
-    }
-    setState({ key: queryKey, meta: null, loading: true, error: null })
-    dayMetasDB
-      .get(`${babyId}__${dateKey}`)
-      .then((m) => {
-        if (!cancelled) setState({ key: queryKey, meta: m ?? null, loading: false, error: null })
-      })
-      .catch((e) => {
-        console.error(e)
-        if (!cancelled) setState({ key: queryKey, meta: null, loading: false, error: '無法讀取每日資料' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [attempt, babyId, dateKey, queryKey, revision])
-
-  const retry = () => setAttempt((value) => value + 1)
-  if (state.key !== queryKey) return { meta: null, loading: Boolean(babyId), error: null, retry }
-  return { meta: state.meta, loading: state.loading, error: state.error, retry }
-}
-
-/** 讀取日期區間內的紀錄，供歷史日曆使用 */
-export function useRangeRecords(babyId: ID | undefined, fromKey: DateKey, toKey: DateKey) {
-  const { revision } = useApp()
-  const [attempt, setAttempt] = useState(0)
-  const queryKey = babyId ? `${babyId}__${fromKey}__${toKey}` : ''
-  const [state, setState] = useState<{ key: string; records: AnyRecord[]; loading: boolean; error: string | null }>({
-    key: '',
-    records: [],
-    loading: true,
-    error: null,
-  })
-
-  useEffect(() => {
-    let cancelled = false
-    if (!babyId) {
-      setState({ key: '', records: [], loading: false, error: null })
-      return
-    }
-    setState({ key: queryKey, records: [], loading: true, error: null })
-    recordsDB
-      .byRange(babyId, fromKey, toKey)
-      .then((rs) => {
-        if (!cancelled) setState({ key: queryKey, records: rs, loading: false, error: null })
-      })
-      .catch((e) => {
-        console.error(e)
-        if (!cancelled) setState({ key: queryKey, records: [], loading: false, error: '無法讀取日曆紀錄' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [attempt, babyId, fromKey, toKey, queryKey, revision])
-
-  const retry = () => setAttempt((value) => value + 1)
-  if (state.key !== queryKey) return { records: [], loading: Boolean(babyId), error: null, retry }
-  return { records: state.records, loading: state.loading, error: state.error, retry }
-}
-
-/** 讀取日期區間內的天氣／每日備註，讓只有每日資料的日期也會出現在日曆上。 */
-export function useRangeDayMetas(babyId: ID | undefined, fromKey: DateKey, toKey: DateKey) {
-  const { revision } = useApp()
-  const [attempt, setAttempt] = useState(0)
-  const queryKey = babyId ? `${babyId}__${fromKey}__${toKey}` : ''
-  const [state, setState] = useState<{ key: string; metas: DayMeta[]; loading: boolean; error: string | null }>({
-    key: '',
-    metas: [],
-    loading: true,
-    error: null,
-  })
-
-  useEffect(() => {
-    let cancelled = false
-    if (!babyId) {
-      setState({ key: '', metas: [], loading: false, error: null })
-      return
-    }
-    setState({ key: queryKey, metas: [], loading: true, error: null })
-    dayMetasDB
-      .byBaby(babyId)
-      .then((items) => {
-        if (cancelled) return
-        setState({
-          key: queryKey,
-          metas: items.filter((item) => item.dateKey >= fromKey && item.dateKey <= toKey),
-          loading: false,
-          error: null,
-        })
-      })
-      .catch((error) => {
+    read().then(
+      (data) => {
+        if (!cancelled) setState({ key, token, data })
+      },
+      (error) => {
         console.error(error)
-        if (!cancelled) setState({ key: queryKey, metas: [], loading: false, error: '無法讀取日曆每日資料' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [attempt, babyId, fromKey, toKey, queryKey, revision])
+        if (!cancelled) setState({ key, token, error: errorMessage })
+      },
+    )
+    return () => { cancelled = true }
+  }, [key, token, read, errorMessage])
 
-  const retry = () => setAttempt((value) => value + 1)
-  if (state.key !== queryKey) return { metas: [], loading: Boolean(babyId), error: null, retry }
-  return { metas: state.metas, loading: state.loading, error: state.error, retry }
+  const current = state?.key === key ? state : undefined
+  const loading = Boolean(key) && current?.token !== token
+  return {
+    data: current?.data,
+    loading,
+    error: loading ? undefined : current?.error,
+    retry: () => setAttempt((value) => value + 1),
+  }
 }
 
-/** 跨午夜後仍能找到尚未結束的睡眠。 */
-export function useOngoingSleep(babyId: ID | undefined, refreshKey: string) {
-  const { revision } = useApp()
-  const queryKey = babyId ? `${babyId}__${refreshKey}` : ''
-  const [state, setState] = useState<{ key: string; record: AnyRecord | null; loading: boolean }>({
-    key: '',
-    record: null,
-    loading: true,
-  })
+const NO_RECORDS: AnyRecord[] = []
+const NO_DAYS: DateKey[] = []
+const NO_METAS: DayMeta[] = []
 
-  useEffect(() => {
-    let cancelled = false
-    if (!babyId) {
-      setState({ key: '', record: null, loading: false })
-      return
-    }
-    setState({ key: queryKey, record: null, loading: true })
-    recordsDB
-      .ongoingSleepByBaby(babyId)
-      .then((record) => {
-        if (!cancelled) setState({ key: queryKey, record: record ?? null, loading: false })
-      })
-      .catch((e) => {
-        console.error(e)
-        if (!cancelled) setState({ key: queryKey, record: null, loading: false })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [babyId, queryKey, refreshKey, revision])
+export function useDayRecords(babyId: ID | undefined, dateKey: DateKey, includeYesterday = false) {
+  const read = useCallback(async () => {
+    if (!babyId) return NO_RECORDS
+    const records = includeYesterday
+      ? await recordsDB.byRange(babyId, shiftDateKey(dateKey, -1), dateKey)
+      : await recordsDB.byDay(babyId, dateKey)
+    return records.sort((a, b) => a.at - b.at || a.createdAt - b.createdAt)
+  }, [babyId, dateKey, includeYesterday])
+  const key = babyId ? JSON.stringify([babyId, dateKey, includeYesterday]) : ''
+  const { data = NO_RECORDS, ...status } = useCareQuery(key, read, '無法讀取紀錄')
+  const records = useMemo(
+    () => includeYesterday ? data.filter(r => r.dateKey === dateKey) : data,
+    [includeYesterday, data, dateKey],
+  )
+  return { records, recent: data, ...status }
+}
 
-  if (state.key !== queryKey) return { record: null, loading: Boolean(babyId) }
-  return { record: state.record, loading: state.loading }
+export function useDayMeta(babyId: ID | undefined, dateKey: DateKey) {
+  const key = babyId ? `${babyId}__${dateKey}` : ''
+  const read = useCallback(() => dayMetasDB.get(key), [key])
+  const { data, ...status } = useCareQuery(key, read, '無法讀取每日資料')
+  return { meta: data ?? null, ...status }
+}
+
+export function useCalendar(babyId: ID | undefined, from: DateKey, to: DateKey) {
+  const key = babyId ? JSON.stringify([babyId, from, to]) : ''
+  const read = useCallback(async () => {
+    if (!babyId) return { days: NO_DAYS, metas: NO_METAS }
+    const [days, metas] = await Promise.all([
+      recordsDB.daysInRange(babyId, from, to),
+      dayMetasDB.byRange(babyId, from, to),
+    ])
+    return { days, metas: metas.filter(meta => meta.babyId === babyId) }
+  }, [babyId, from, to])
+  const { data, ...status } = useCareQuery(key, read, '無法讀取日曆標記')
+  return { days: data?.days ?? NO_DAYS, metas: data?.metas ?? NO_METAS, ...status }
 }
 
 /**
  * 現在時間，預設每 20 秒更新一次。
- * 用來顯示「已經睡了多久」，也讓跨過午夜時首頁自動換到新的一天。
+ * 用來顯示「已經睡了多久」。後台暫停更新，回到前台立即校時。
  */
 export function useNow(intervalMs = 20000): number {
+  const { revision } = useApp()
   const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { setNow(Date.now()) }, [revision])
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs)
+    const id = window.setInterval(() => { if (!document.hidden) setNow(Date.now()) }, intervalMs)
     const onVisible = () => {
       if (document.visibilityState === 'visible') setNow(Date.now())
     }
+    window.addEventListener('pageshow', onVisible)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(id)
+      window.removeEventListener('pageshow', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [intervalMs])
@@ -521,15 +396,25 @@ export function useNow(intervalMs = 20000): number {
 
 /** 今天的日期，跨過午夜會自動更新 */
 export function useTodayKey(): DateKey {
-  const now = useNow(20000)
   const [key, setKey] = useState(() => todayKey())
-  const ref = useRef(key)
   useEffect(() => {
-    const next = todayKey(now)
-    if (next !== ref.current) {
-      ref.current = next
-      setKey(next)
+    let timer: number
+    const refresh = () => {
+      window.clearTimeout(timer)
+      const now = Date.now()
+      const today = todayKey(now)
+      setKey(today)
+      const [, nextMidnight] = dayRange(today)
+      timer = window.setTimeout(refresh, nextMidnight - now + 50)
     }
-  }, [now])
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('pageshow', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('pageshow', refresh)
+    }
+  }, [])
   return key
 }

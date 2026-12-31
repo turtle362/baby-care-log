@@ -4,7 +4,7 @@
  */
 
 import type { ReportResult } from './report'
-import { formatFullDate } from './datetime'
+import { weekdayOf } from './datetime'
 import type { DateKey } from '../types'
 
 const FONT_STACK =
@@ -49,8 +49,10 @@ export function renderReportCanvas(report: ReportResult, dateKey: DateKey): HTML
   const contentWidth = WIDTH - PADDING * 2
 
   const items: Line[] = []
-  items.push({ text: report.title, size: 34, weight: '700', color: '#2F2A26', gapBefore: 0, gapAfter: 10 })
-  items.push({ text: formatFullDate(dateKey), size: 21, weight: '400', color: '#7A6E64', gapBefore: 0, gapAfter: 22 })
+  items.push({
+    text: `${report.title}（${weekdayOf(dateKey)}）`,
+    size: 30, weight: '700', color: '#202E28', gapBefore: 0, gapAfter: 22,
+  })
 
   for (const raw of report.lines) {
     if (raw === '') {

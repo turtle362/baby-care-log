@@ -1,16 +1,11 @@
 /** 依時間排列的紀錄清單，並自動分成早上／中午／晚上／夜間。 */
 
-import { PERIOD_LABEL, PERIOD_ORDER, periodOf } from '../lib/datetime'
+import { PERIOD_LABEL, periodOf } from '../lib/datetime'
 import { describeRecord, displayAtOf, timeTextOf, titleOf } from '../lib/describe'
 import type { AnyRecord, HealthData, MealData, MedData, PoopData, Period, Settings, SleepData, TempData } from '../types'
 import { tempLevel } from '../lib/labels'
 
-const PERIOD_ICON: Record<Period, string> = {
-  morning: '🌅',
-  noon: '🌞',
-  evening: '🌆',
-  night: '🌙',
-}
+import { Icon } from './Icon'
 
 /** 這筆紀錄是否需要提醒保母留意（會加上外框與標記，不只用顏色） */
 function isFlagged(r: AnyRecord, settings: Settings): boolean {
@@ -38,53 +33,48 @@ export function Timeline({
   settings,
   now,
   onEdit,
-  historical = false,
+  activeSleepId,
   emptyText = '今天還沒有紀錄，按上面的大按鈕就可以開始記錄。',
 }: {
   records: AnyRecord[]
   settings: Settings
   now: number
   onEdit?: (r: AnyRecord) => void
-  historical?: boolean
+  activeSleepId?: string
   emptyText?: string
 }) {
   if (records.length === 0) {
     return (
       <div className="empty-state">
-        <span className="e-icon" aria-hidden="true">
-          📖
-        </span>
         {emptyText}
       </div>
     )
   }
 
   const sorted = [...records].sort((a, b) => displayAtOf(a) - displayAtOf(b))
-  const groups = new Map<Period, AnyRecord[]>()
+  // 「夜間」橫跨午夜，凌晨和深夜不能合為一組，否則排序會錯。
+  const groups: { period: Period; items: AnyRecord[] }[] = []
   for (const r of sorted) {
-    const p = periodOf(displayAtOf(r), settings.periods)
-    const list = groups.get(p)
-    if (list) list.push(r)
-    else groups.set(p, [r])
+    const period = periodOf(displayAtOf(r), settings.periods)
+    const last = groups[groups.length - 1]
+    if (last?.period === period) last.items.push(r)
+    else groups.push({ period, items: [r] })
   }
 
   return (
     <div>
-      {PERIOD_ORDER.filter((p) => groups.has(p)).map((p) => (
-        <div key={p}>
-          <h3 className="period-heading">
-            <span aria-hidden="true">{PERIOD_ICON[p]}</span>
-            {PERIOD_LABEL[p]}
-          </h3>
-          {groups.get(p)!.map((r) => {
-            const unfinishedHistoricalSleep = historical && r.type === 'sleep' && !(r.data as SleepData).endAt
-            const { icon, label: defaultLabel } = titleOf(r)
+      {groups.map(({ period, items }) => (
+        <div key={items[0].id}>
+          <h3 className="period-heading">{PERIOD_LABEL[period]}</h3>
+          {items.map((r) => {
+            const unfinishedHistoricalSleep = r.id !== activeSleepId && r.type === 'sleep' && !(r.data as SleepData).endAt
+            const defaultLabel = titleOf(r)
             const label = unfinishedHistoricalSleep ? '睡覺' : defaultLabel
             const flagged = isFlagged(r, settings)
             return (
               <div key={r.id} className={`timeline-item${flagged ? ' is-flagged' : ''}`}>
                 <span className="t-icon" aria-hidden="true">
-                  {icon}
+                  <Icon name={r.type} />
                 </span>
                 <div className="t-body">
                   <div className="t-head">
@@ -92,7 +82,7 @@ export function Timeline({
                     <span className="t-type">{label}</span>
                     {flagged && (
                       <span className="badge badge-pending">
-                        <span aria-hidden="true">⚠️</span>需留意
+                        需留意
                       </span>
                     )}
                   </div>
@@ -108,7 +98,7 @@ export function Timeline({
                     onClick={() => onEdit(r)}
                     aria-label={`修改 ${timeTextOf(r)} 的${label}紀錄`}
                   >
-                    <span aria-hidden="true">✏️</span>
+
                     <span>修改</span>
                   </button>
                 )}

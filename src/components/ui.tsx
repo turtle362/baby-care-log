@@ -52,25 +52,17 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null)
 
-const TOAST_ICON: Record<ToastKind, string> = { ok: '✅', error: '⚠️', info: 'ℹ️' }
-
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<ToastItem[]>([])
-  const timers = useRef<number[]>([])
-
+  const [item, setItem] = useState<ToastItem | null>(null)
   const toast = useCallback((message: string, kind: ToastKind = 'ok') => {
-    const id = uid('toast')
-    setItems((prev) => [...prev.slice(-2), { id, kind, message }])
-    const t = window.setTimeout(() => {
-      setItems((prev) => prev.filter((i) => i.id !== id))
-    }, kind === 'error' ? 5000 : 2800)
-    timers.current.push(t)
+    setItem({ id: uid('toast'), kind, message })
   }, [])
 
   useEffect(() => {
-    const list = timers.current
-    return () => list.forEach((t) => window.clearTimeout(t))
-  }, [])
+    if (!item) return
+    const timer = window.setTimeout(() => setItem(null), item.kind === 'error' ? 5000 : 2800)
+    return () => window.clearTimeout(timer)
+  }, [item])
 
   const value = useMemo(() => ({ toast }), [toast])
 
@@ -79,12 +71,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {createPortal(
         <div className="toast-wrap" role="status" aria-live="polite">
-          {items.map((i) => (
-            <div key={i.id} className={`toast toast-${i.kind}`}>
-              <span aria-hidden="true">{TOAST_ICON[i.kind]}</span>
-              <span>{i.message}</span>
-            </div>
-          ))}
+          {item && (
+            <div key={item.id} className={`toast toast-${item.kind}`}>{item.message}</div>
+          )}
         </div>,
         document.body,
       )}
@@ -106,7 +95,6 @@ export interface ConfirmOptions {
   confirmText?: string
   cancelText?: string
   danger?: boolean
-  icon?: string
 }
 
 type ConfirmApi = (options: ConfirmOptions) => Promise<boolean>
@@ -158,7 +146,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       else keepFocusInside(dialogRef.current, e)
     }
     window.addEventListener('keydown', onKey)
-    window.requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('button')?.focus())
+    window.requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(state.options.danger ? 'button:last-child' : 'button')?.focus())
     return () => {
       window.removeEventListener('keydown', onKey)
       for (const previous of backgroundStates) {
@@ -186,7 +174,6 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="dialog-title">
-              <span aria-hidden="true">{state.options.icon ?? (state.options.danger ? '🗑️' : '❓')}</span>
               {state.options.title}
             </h2>
             {state.options.message && <p>{state.options.message}</p>}
@@ -221,13 +208,12 @@ export function useConfirm(): ConfirmApi {
 export interface SheetProps {
   open: boolean
   title: string
-  icon?: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
 }
 
-export function Sheet({ open, title, icon, onClose, children, footer }: SheetProps) {
+export function Sheet({ open, title, onClose, children, footer }: SheetProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
@@ -284,14 +270,9 @@ export function Sheet({ open, title, icon, onClose, children, footer }: SheetPro
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-header">
-          {icon && (
-            <span className="sh-icon" aria-hidden="true">
-              {icon}
-            </span>
-          )}
           <h2 className="sh-title">{title}</h2>
           <button type="button" className="sheet-close" onClick={onClose} aria-label="關閉">
-            ✕
+            關閉
           </button>
         </div>
         <div className="sheet-body" ref={bodyRef}>
@@ -308,19 +289,13 @@ export function Sheet({ open, title, icon, onClose, children, footer }: SheetPro
 
 export function Notice({
   kind = 'info',
-  icon,
   children,
 }: {
   kind?: 'warn' | 'info' | 'ok' | 'plain'
-  icon?: string
   children: ReactNode
 }) {
-  const defaultIcon = { warn: '⚠️', info: 'ℹ️', ok: '✅', plain: '📄' }[kind]
   return (
     <div className={`notice notice-${kind}`}>
-      <span className="n-icon" aria-hidden="true">
-        {icon ?? defaultIcon}
-      </span>
       <span>{children}</span>
     </div>
   )
@@ -330,12 +305,10 @@ export function Notice({
 
 export function Card({
   title,
-  icon,
   children,
   action,
 }: {
   title?: string
-  icon?: string
   children: ReactNode
   action?: ReactNode
 }) {
@@ -343,11 +316,6 @@ export function Card({
     <section className="card">
       {title && (
         <h2 className="card-title">
-          {icon && (
-            <span className="em" aria-hidden="true">
-              {icon}
-            </span>
-          )}
           <span style={{ flex: 1 }}>{title}</span>
           {action}
         </h2>

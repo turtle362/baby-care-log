@@ -262,11 +262,6 @@ export interface Settings {
   pinEnabled: boolean
   pinHash?: string
   pinSalt?: string
-  /** 記住上次輸入，減少重複打字 */
-  lastMilkMl?: number
-  lastMilkKind?: MilkKind
-  lastMealFood?: string
-  lastMealFoodTypes?: string[]
   demoLoaded: boolean
   /** 上次備份時間，用來提醒定期備份 */
   lastBackupAt?: number

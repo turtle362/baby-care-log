@@ -29,7 +29,8 @@ import {
   WAKE_META,
   tempLevel,
 } from '../lib/labels'
-import { dateKeyOf, epochFrom, formatDuration, formatTime, toTaipei } from '../lib/datetime'
+import { latestOf } from '../lib/care'
+import { dateKeyOf, epochFrom, formatFullDate, formatDuration, formatTime, toTaipei } from '../lib/datetime'
 import { uid } from '../lib/uid'
 import { useApp } from '../store'
 import type {
@@ -56,6 +57,7 @@ export interface RecordSheetProps {
   type: RecordType
   dateKey: DateKey
   babyId: ID
+  recent: AnyRecord[]
   /** 編輯既有紀錄時傳入 */
   record?: AnyRecord | null
   /** 起床模式：結束一段進行中的睡眠 */
@@ -141,7 +143,9 @@ function defaultMealKind(at: number): MealKind {
 
 export function RecordSheet(props: RecordSheetProps) {
   const { open, type, dateKey, babyId, record, wakeMode, onClose, onSaved } = props
-  const { settings, saveRecord, deleteRecord, updateSettings } = useApp()
+  const { settings, saveRecord, deleteRecord, currentBaby } = useApp()
+  // 只取開啟表單當下，這位寶寶自己的紀錄。背景刷新不能蓋掉正在填的內容。
+  const [recent] = useState(() => props.recent.filter(r => r.babyId === babyId))
   const { toast } = useToast()
   const confirm = useConfirm()
 
@@ -171,6 +175,8 @@ export function RecordSheet(props: RecordSheetProps) {
     // 補登過去日期時，帶入該日期的現在時刻
     const defaultAt = epochFrom(dateKey, nowParts.hour, nowParts.minute)
 
+    const milk = latestOf(recent, 'milk')?.data
+    const meal = latestOf(recent, 'meal')?.data
     const base: FormState = {
       at: defaultAt,
       note: '',
@@ -182,17 +188,17 @@ export function RecordSheet(props: RecordSheetProps) {
       poopRedBottom: false,
       poopSmell: 'normal',
       diaperContent: 'pee',
-      milkMl: settings.lastMilkMl ? String(settings.lastMilkMl) : '',
-      milkKind: settings.lastMilkKind ?? 'formula',
-      milkKindOther: '',
+      milkMl: milk ? String(milk.ml) : '',
+      milkKind: milk?.kind ?? 'formula',
+      milkKindOther: milk?.kindOther ?? '',
       milkFinished: true,
       milkLeftMl: '',
       milkSpitUp: 'none',
       mealKind: defaultMealKind(defaultAt),
       mealKindOther: '',
-      mealFoodName: settings.lastMealFood ?? '',
-      mealFoodTypes: settings.lastMealFoodTypes ?? [],
-      mealFoodTypeOther: '',
+      mealFoodName: meal?.foodName ?? '',
+      mealFoodTypes: meal?.foodTypes ?? [],
+      mealFoodTypeOther: meal?.foodTypeOther ?? '',
       mealAmount: undefined,
       mealDiscomfort: false,
       mealDiscomfortNote: '',
@@ -271,7 +277,7 @@ export function RecordSheet(props: RecordSheetProps) {
           base.sleepEndAt = (d.endAt as number) ?? null
           base.sleepQuality = d.quality as SleepQuality
           base.sleepQualityOther = (d.qualityOther as string) ?? ''
-          if (wakeMode && !base.sleepEndAt) base.sleepEndAt = now
+          if (wakeMode && !base.sleepEndAt) base.sleepEndAt = Math.floor(now / 60000) * 60000
           break
         case 'temp':
           base.tempCelsius = d.celsius != null ? String(d.celsius) : ''
@@ -310,7 +316,7 @@ export function RecordSheet(props: RecordSheetProps) {
     }
 
     setForm(base)
-  }, [open, record, type, dateKey, wakeMode, settings.lastMilkMl, settings.lastMilkKind, settings.lastMealFood, settings.lastMealFoodTypes])
+  }, [open, record, type, dateKey, wakeMode, recent])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     dirtyRef.current = true
@@ -337,7 +343,6 @@ export function RecordSheet(props: RecordSheetProps) {
 
   const meta = RECORD_META[type]
   const sheetTitle = wakeMode ? WAKE_META.label : isEdit ? `修改${meta.label}` : meta.label
-  const sheetIcon = wakeMode ? WAKE_META.icon : meta.icon
 
   /** 「使用目前時刻」保留正在補登的日期，不會把歷史紀錄搬到今天。 */
   const currentClockOnSelectedDate = () => {
@@ -347,9 +352,11 @@ export function RecordSheet(props: RecordSheetProps) {
 
   const currentEndTime = () => {
     if (!form) return currentClockOnSelectedDate()
-    let next = currentClockOnSelectedDate()
-    while (next <= form.sleepStartAt) next += 24 * 60 * 60 * 1000
-    return next
+    const now = Date.now()
+    if (wakeMode) return Math.floor(now / 60000) * 60000
+    const { hour, minute } = toTaipei(now)
+    const next = epochFrom(dateKeyOf(form.sleepStartAt), hour, minute)
+    return next < Math.floor(form.sleepStartAt / 60000) * 60000 ? next + 86400000 : next
   }
 
   async function requestClose() {
@@ -359,7 +366,6 @@ export function RecordSheet(props: RecordSheetProps) {
       return
     }
     const ok = await confirm({
-      icon: '✏️',
       title: '要放棄尚未儲存的內容嗎？',
       message: '剛才填寫或修改的內容還沒有儲存。',
       confirmText: '放棄內容',
@@ -374,8 +380,8 @@ export function RecordSheet(props: RecordSheetProps) {
 
   const tempValue = form ? Number(form.tempCelsius) : NaN
   const tempInfo = useMemo(() => {
-    if (!form || !form.tempCelsius || Number.isNaN(tempValue)) return null
-    const level = tempLevel(tempValue, settings.tempMildThreshold, settings.tempAlertThreshold)
+    if (!form || !form.tempCelsius || !Number.isFinite(tempValue) || tempValue < 30 || tempValue > 45) return null
+    const level = tempLevel(Number(tempValue.toFixed(1)), settings.tempMildThreshold, settings.tempAlertThreshold)
     return { level, label: TEMP_LEVEL_LABEL[level] }
   }, [form, tempValue, settings.tempMildThreshold, settings.tempAlertThreshold])
 
@@ -387,7 +393,7 @@ export function RecordSheet(props: RecordSheetProps) {
         if (!f.milkMl.trim()) e.milkMl = '請填寫奶量'
         else if (!Number.isFinite(ml) || ml <= 0) e.milkMl = '奶量請填寫大於 0 的數字'
         else if (ml > 1000) e.milkMl = '奶量看起來太大了，請再確認一次'
-        if (f.milkLeftMl.trim()) {
+        if (!f.milkFinished && f.milkLeftMl.trim()) {
           const left = Number(f.milkLeftMl)
           if (!Number.isFinite(left) || left < 0) e.milkLeftMl = '剩餘奶量請填寫 0 以上的數字'
           else if (left > ml) e.milkLeftMl = '剩餘奶量不能比總奶量多'
@@ -563,10 +569,20 @@ export function RecordSheet(props: RecordSheetProps) {
       return
     }
 
+    const at = type === 'sleep' ? form.sleepStartAt : form.at
+    if (dateKeyOf(at) !== dateKey) {
+      const ok = await confirm({
+        title: '紀錄時間已跨日',
+        message: `這筆紀錄會存到 ${formatFullDate(dateKeyOf(at))} ${formatTime(at)}，確定嗎？`,
+        confirmText: '確認日期',
+        cancelText: '回去修改',
+      })
+      if (!ok) return
+    }
+
     // 吃藥沒填藥名或劑量時，提醒確認但不替使用者猜測內容
     if (type === 'med' && (!form.medName.trim() || !form.medDose.trim())) {
       const ok = await confirm({
-        icon: '💊',
         title: '藥品資料還沒填完整',
         message: `${!form.medName.trim() ? '藥品名稱' : '劑量'}尚未填寫。\n請確認後再儲存，App 不會替您填入內容。`,
         confirmText: '仍要儲存',
@@ -578,7 +594,6 @@ export function RecordSheet(props: RecordSheetProps) {
     submitLock.current = true
     setSaving(true)
     try {
-      const at = type === 'sleep' ? form.sleepStartAt : form.at
       const next: AnyRecord = {
         id: record?.id ?? uid('rec'),
         babyId,
@@ -592,18 +607,8 @@ export function RecordSheet(props: RecordSheetProps) {
       }
       await saveRecord(next)
 
-      // 記住常用值，下次少打字
-      if (type === 'milk') {
-        await updateSettings({ lastMilkMl: Number(form.milkMl), lastMilkKind: form.milkKind })
-      } else if (type === 'meal') {
-        await updateSettings({
-          lastMealFood: form.mealFoodName.trim() || undefined,
-          lastMealFoodTypes: form.mealFoodTypes,
-        })
-      }
-
-      const okMsg = wakeMode
-        ? `已記錄起床，這次睡了 ${formatDuration((form.sleepEndAt ?? Date.now()) - form.sleepStartAt)}`
+      const okMsg = wakeMode && form.sleepEndAt != null
+        ? `已記錄起床，這次睡了 ${formatDuration(form.sleepEndAt - form.sleepStartAt)}`
         : isEdit
           ? '已修改紀錄'
           : `已記錄${meta.label} ${formatTime(at)}`
@@ -623,7 +628,6 @@ export function RecordSheet(props: RecordSheetProps) {
   async function handleDelete() {
     if (!record) return
     const ok = await confirm({
-      icon: '🗑️',
       danger: true,
       title: '確定要刪除這筆紀錄嗎？',
       message: `${RECORD_META[record.type].label}　${formatTime(record.at)}\n刪除以後就找不回來了。`,
@@ -661,21 +665,21 @@ export function RecordSheet(props: RecordSheetProps) {
     <Sheet
       open={open}
       title={sheetTitle}
-      icon={sheetIcon}
       onClose={requestClose}
       footer={
         <>
           {isEdit && (
             <button type="button" className="btn btn-secondary" onClick={handleDelete} disabled={saving}>
-              🗑️ 刪除
+              刪除
             </button>
           )}
           <button type="button" className="btn btn-primary grow-2" onClick={handleSave} disabled={saving}>
-            {saving ? '儲存中…' : '💾 儲存'}
+            {saving ? '儲存中…' : '儲存'}
           </button>
         </>
       }
     >
+      <div className="record-context">{currentBaby?.nickname} · {formatFullDate(dateKey)}</div>
       {/* ── 時間 ── */}
       {type === 'sleep' ? (
         <>
@@ -696,7 +700,7 @@ export function RecordSheet(props: RecordSheetProps) {
               <>
                 <span className="field-label">起床時間</span>
                 <button type="button" className="btn btn-accent" onClick={() => set('sleepEndAt', currentEndTime())}>
-                  ☀️ 填入目前時刻（記錄結束時間）
+                  填入目前時刻（記錄結束時間）
                 </button>
               </>
             ) : (
@@ -724,15 +728,11 @@ export function RecordSheet(props: RecordSheetProps) {
             )}
             {errors.sleepEndAt && (
               <p className="error-text">
-                <span aria-hidden="true">⚠️</span>
                 {errors.sleepEndAt}
               </p>
             )}
             {form.sleepEndAt != null && form.sleepEndAt > form.sleepStartAt && (
               <div className="notice notice-ok mt-8" style={{ marginBottom: 0 }}>
-                <span className="n-icon" aria-hidden="true">
-                  ⏱️
-                </span>
                 <span>這次睡了 {formatDuration(form.sleepEndAt - form.sleepStartAt)}</span>
               </div>
             )}
@@ -807,8 +807,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('poopRedBottom', v)}
             yesText="有紅屁股"
             noText="沒有"
-            yesIcon="🔴"
-            noIcon="👌"
           />
           <ChoiceField
             label="氣味"
@@ -835,7 +833,7 @@ export function RecordSheet(props: RecordSheetProps) {
       {type === 'milk' && (
         <>
           <NumberField
-            label="奶量"
+            label="準備奶量"
             value={form.milkMl}
             onChange={(v) => set('milkMl', v)}
             unit="cc／ml"
@@ -864,8 +862,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('milkFinished', v)}
             yesText="喝完了"
             noText="沒喝完"
-            yesIcon="💯"
-            noIcon="🥛"
           />
           {!form.milkFinished && (
             <NumberField
@@ -875,6 +871,7 @@ export function RecordSheet(props: RecordSheetProps) {
               onChange={(v) => set('milkLeftMl', v)}
               unit="cc／ml"
               placeholder="例如 30"
+              hint="沒量剩多少可留白，這次不計入實喝總量。"
               error={errors.milkLeftMl}
             />
           )}
@@ -914,7 +911,7 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('mealFoodName', v)}
             placeholder="例如：南瓜粥"
             maxLength={60}
-            hint="上次填過的內容會自動帶入，可以直接使用或修改。"
+            hint="可帶入這位寶寶最近的餐點，請確認後再儲存。"
           />
           <MultiChoiceField
             label="食物種類"
@@ -945,8 +942,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('mealDiscomfort', v)}
             yesText="有，需留意"
             noText="沒有"
-            yesIcon="⚠️"
-            noIcon="👌"
           />
           {form.mealDiscomfort && (
             <TextField
@@ -1012,9 +1007,6 @@ export function RecordSheet(props: RecordSheetProps) {
           />
           {tempInfo && (
             <div className={`notice ${tempInfo.level === 'high' ? 'notice-warn' : tempInfo.level === 'mild' ? 'notice-info' : 'notice-ok'}`}>
-              <span className="n-icon" aria-hidden="true">
-                {tempInfo.level === 'high' ? '🌡️' : tempInfo.level === 'mild' ? '🤔' : '✅'}
-              </span>
               <span>
                 目前狀態：{tempInfo.label}
                 {tempInfo.level === 'high' && (
@@ -1049,8 +1041,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('tempRechecked', v)}
             yesText="已再量一次"
             noText="還沒"
-            yesIcon="🔁"
-            noIcon="⬜"
           />
           <YesNoField
             label="是否已通知家長"
@@ -1058,8 +1048,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('tempNotified', v)}
             yesText="已通知"
             noText="還沒通知"
-            yesIcon="📣"
-            noIcon="⬜"
           />
         </>
       )}
@@ -1067,7 +1055,7 @@ export function RecordSheet(props: RecordSheetProps) {
       {/* ── 吃藥 ── */}
       {type === 'med' && (
         <>
-          <Notice kind="plain" icon="💊">
+          <Notice kind="plain">
             這裡只是記錄家長交代的用藥，App 不會提供任何用藥建議。
           </Notice>
           <TextField
@@ -1110,7 +1098,7 @@ export function RecordSheet(props: RecordSheetProps) {
                   className="btn btn-ghost"
                   onClick={() => set('medScheduledAt', form.at)}
                 >
-                  ➕ 填寫預定時間
+                  填寫預定時間
                 </button>
               </>
             ) : (
@@ -1143,8 +1131,6 @@ export function RecordSheet(props: RecordSheetProps) {
             onChange={(v) => set('medTaken', v)}
             yesText="已服用"
             noText="尚未服用"
-            yesIcon="✅"
-            noIcon="⏳"
           />
           <TextField
             label="餵藥後狀況"
@@ -1182,7 +1168,7 @@ export function RecordSheet(props: RecordSheetProps) {
       {/* ── 健康狀況 ── */}
       {type === 'health' && (
         <>
-          <Notice kind="plain" icon="🩺">
+          <Notice kind="plain">
             這裡是托育期間的觀察紀錄，不是疾病診斷。身體不適請由家長帶去看醫師。
           </Notice>
           <MultiChoiceField
@@ -1235,8 +1221,6 @@ export function RecordSheet(props: RecordSheetProps) {
                 onChange={(v) => set('healthNotified', v)}
                 yesText="已通知"
                 noText="還沒通知"
-                yesIcon="📣"
-                noIcon="⬜"
               />
             </>
           )}

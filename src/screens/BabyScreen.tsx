@@ -75,7 +75,6 @@ export function BabyScreen() {
 
   async function handleDelete(baby: Baby) {
     const ok = await confirm({
-      icon: '🗑️',
       danger: true,
       title: `確定要刪除「${baby.nickname}」嗎？`,
       message: '這位寶寶的所有生活紀錄、用品提醒都會一起刪除，而且無法復原。\n建議先到「設定」匯出備份檔。',
@@ -119,7 +118,7 @@ export function BabyScreen() {
 
   return (
     <>
-      <Card title="目前照顧的寶寶" icon="👶">
+      <Card title="目前照顧的寶寶">
         {babies.length === 0 ? (
           <p className="hint-text" style={{ margin: '0 0 14px' }}>
             還沒有寶寶資料，先新增一位就可以開始記錄。
@@ -131,7 +130,7 @@ export function BabyScreen() {
                 {b.photo ? (
                   <img src={b.photo} alt="" className="bl-avatar" style={{ margin: 0, border: 'none' }} />
                 ) : (
-                  '👶'
+                  Array.from(b.nickname)[0]
                 )}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -139,7 +138,7 @@ export function BabyScreen() {
                   {b.nickname}
                   {b.id === currentBaby?.id && (
                     <span className="badge badge-done" style={{ marginLeft: 8 }}>
-                      <span aria-hidden="true">✓</span>使用中
+                      使用中
                     </span>
                   )}
                 </div>
@@ -168,7 +167,7 @@ export function BabyScreen() {
                     })
                   }
                 >
-                  ✏️ 修改
+                  修改
                 </button>
               </div>
             </div>
@@ -176,12 +175,12 @@ export function BabyScreen() {
         )}
 
         <button type="button" className="btn btn-primary mt-8" onClick={() => setEditing({ ...EMPTY })}>
-          ➕ 新增寶寶
+          新增寶寶
         </button>
       </Card>
 
       {currentBaby?.careNotes && (
-        <Notice kind="warn" icon="📌">
+        <Notice kind="warn">
           {currentBaby.nickname} 的注意事項：{currentBaby.careNotes}
         </Notice>
       )}
@@ -189,11 +188,10 @@ export function BabyScreen() {
       <Sheet
         open={Boolean(editing)}
         title={editing?.id ? '修改寶寶資料' : '新增寶寶'}
-        icon="👶"
         onClose={() => setEditing(null)}
         footer={
           <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? '儲存中…' : '💾 儲存'}
+            {saving ? '儲存中…' : '儲存'}
           </button>
         }
       >
@@ -226,12 +224,12 @@ export function BabyScreen() {
                   {editing.photo ? (
                     <img src={editing.photo} alt="" className="bl-avatar" style={{ margin: 0, border: 'none' }} />
                   ) : (
-                    '👶'
+                    Array.from(editing.nickname)[0] || '寶'
                   )}
                 </div>
                 <div style={{ flex: 1 }}>
                   <label className="btn btn-ghost btn-sm" style={{ width: '100%' }}>
-                    📷 選擇照片
+                    選擇照片
                     <input
                       type="file"
                       accept="image/*"
@@ -273,7 +271,7 @@ export function BabyScreen() {
               />
               {birthdayError && (
                 <p id="baby-birthday-error" className="error-text" role="alert">
-                  <span aria-hidden="true">⚠️</span>
+
                   {birthdayError}
                 </p>
               )}
@@ -305,7 +303,7 @@ export function BabyScreen() {
                   if (baby) handleDelete(baby)
                 }}
               >
-                🗑️ 刪除這位寶寶與所有紀錄
+                刪除這位寶寶與所有紀錄
               </button>
             )}
           </>

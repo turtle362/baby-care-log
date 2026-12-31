@@ -8,7 +8,8 @@ import type { AnyRecord, Baby, DateKey, DayMeta, Settings, SupplyItem } from '..
 import { formatDuration, formatShortDate, todayKey } from './datetime'
 import { displayAtOf, reportLineOf } from './describe'
 import { SUPPLY_ITEM, WEATHER, labelOf } from './labels'
-import { buildDaySummary, type DaySummary } from './summary'
+import { buildDaySummary, milkTotalText, type DaySummary } from './summary'
+import { activeSleep } from './care'
 
 export interface ReportInput {
   baby: Baby
@@ -39,9 +40,10 @@ export function buildReport(input: ReportInput): ReportResult {
   const now = input.now ?? Date.now()
   const isToday = input.isToday ?? dateKey === todayKey(now)
   const dayLabel = isToday ? '今日' : '當天'
-  const summary = buildDaySummary(records, meta, supplies, settings)
+  const summary = buildDaySummary(records, meta, isToday ? supplies : [], settings)
+  const liveSleep = isToday ? activeSleep(records, dateKey, now) : undefined
 
-  const title = `${baby.nickname} ${formatShortDate(dateKey)}生活紀錄`
+  const title = `${baby.nickname} ${dateKey.slice(0, 4)}年${formatShortDate(dateKey)}生活紀錄`
   const lines: string[] = []
 
   // 天氣
@@ -52,13 +54,13 @@ export function buildReport(input: ReportInput): ReportResult {
   // 依時間排列的紀錄，睡眠中的那筆也會出現
   const sorted = [...records].sort((a, b) => displayAtOf(a) - displayAtOf(b))
   for (const r of sorted) {
-    lines.push(reportLineOf(r, settings, { now, isCurrentDay: isToday }))
+    lines.push(reportLineOf(r, settings, { now, isCurrentDay: isToday && (r.type !== 'sleep' || liveSleep?.id === r.id) }))
   }
 
   // 統計區
   const stats: string[] = []
   if (summary.milkCount > 0) {
-    stats.push(`${dayLabel}共喝奶 ${summary.milkCount} 次，總計 ${summary.milkTotalMl} ml`)
+    stats.push(`${dayLabel}共喝奶 ${summary.milkCount} 次，${milkTotalText(summary)}`)
   }
   if (summary.peeCount > 0 || summary.poopCount > 0) {
     const bits: string[] = []

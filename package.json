@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host --port 4173",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

@@ -71,7 +71,7 @@ export function ReportScreen({
           ‹ {backLabel}
         </button>
         <div role="status">
-          <Notice kind="info" icon="⏳">
+          <Notice kind="info">
             正在準備 {formatFullDate(dateKey)} 的報告…
           </Notice>
         </div>
@@ -229,50 +229,47 @@ export function ReportScreen({
         ‹ {backLabel}
       </button>
 
-      <Card title="要用哪一種方式傳給家長？" icon="💬">
+      <Card title="要用哪一種方式傳給家長？">
         <div className="stack-12" aria-busy={busy !== null}>
           <button type="button" className="btn btn-primary" onClick={handleCopy} disabled={busy !== null}>
-            {busy === 'copy' ? '正在複製…' : '📋 複製文字'}
+            {busy === 'copy' ? '正在複製…' : '複製文字'}
           </button>
           <button type="button" className="btn btn-accent" onClick={handleShareText} disabled={busy !== null}>
-            {busy === 'share' ? '正在開啟分享…' : '💬 分享到 LINE 等 App'}
+            {busy === 'share' ? '正在開啟分享…' : '分享到 LINE 等 App'}
           </button>
           <button type="button" className="btn btn-secondary" onClick={handleImage} disabled={busy !== null}>
-            {busy === 'image' ? '正在產生圖片…' : '🖼️ 產生報告圖片'}
+            {busy === 'image' ? '正在產生圖片…' : '產生報告圖片'}
           </button>
           <button type="button" className="btn btn-secondary" onClick={handlePdf} disabled={busy !== null}>
-            {busy === 'pdf' ? '正在產生 PDF…' : '📄 匯出 PDF'}
+            {busy === 'pdf' ? '正在產生 PDF…' : '匯出 PDF'}
           </button>
           <button type="button" className="btn btn-ghost" onClick={handleCsv} disabled={busy !== null}>
-            {busy === 'csv' ? '正在匯出 CSV…' : '📊 匯出 CSV（這一天）'}
+            {busy === 'csv' ? '正在匯出 CSV…' : '匯出 CSV（這一天）'}
           </button>
         </div>
 
         {readyFile && (
           <div className="notice notice-ok" style={{ marginTop: 16 }}>
-            <span className="n-icon" aria-hidden="true">
-              ✅
-            </span>
             <span style={{ flex: 1 }}>
               {readyFile.kind === 'pdf' ? 'PDF' : '報告圖片'}已準備好。
               <span className="stack-8" style={{ display: 'block' }}>
                 <button type="button" className="btn btn-accent mt-8" onClick={handleShareReadyFile} disabled={busy !== null}>
-                  {busy === 'share' ? '開啟分享中…' : `💬 分享${readyFile.kind === 'pdf' ? ' PDF' : '圖片'}`}
+                  {busy === 'share' ? '開啟分享中…' : `分享${readyFile.kind === 'pdf' ? ' PDF' : '圖片'}`}
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={handleDownloadReadyFile} disabled={busy !== null}>
-                  ⬇️ 下載到裝置
+                  下載到裝置
                 </button>
               </span>
             </span>
           </div>
         )}
 
-        <Notice kind="plain" icon="🔒">
+        <Notice kind="plain">
           報告都是在這支手機裡產生的，App 不會把寶寶的資料傳到網路上。要傳給誰，由您自己決定。
         </Notice>
       </Card>
 
-      <Card title={`${currentBaby.nickname}｜${formatFullDate(dateKey)}`} icon="📤">
+      <Card title="報告預覽">
         {!hasDayData && <Notice kind="info">這一天還沒有生活紀錄，仍可傳送日期與寶寶姓名。</Notice>}
         <div className="report-preview" aria-label="報告預覽" tabIndex={0}>
           {report.text}

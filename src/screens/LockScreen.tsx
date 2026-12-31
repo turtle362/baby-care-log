@@ -36,9 +36,7 @@ export function LockScreen({ settings, onUnlock }: { settings: Settings; onUnloc
 
   return (
     <div className="lock-screen">
-      <div style={{ fontSize: 56 }} aria-hidden="true">
-        🔒
-      </div>
+      <img src={import.meta.env.BASE_URL + 'favicon.svg'} width="56" height="56" alt="" />
       <h1 className="screen-title">請輸入 PIN 碼</h1>
       <p className="screen-sub">保護寶寶的紀錄不被別人隨手翻看</p>
 
@@ -50,7 +48,7 @@ export function LockScreen({ settings, onUnlock }: { settings: Settings; onUnloc
 
       {error && (
         <p className="error-text" role="alert">
-          <span aria-hidden="true">⚠️</span>
+
           {error}
         </p>
       )}

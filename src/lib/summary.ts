@@ -20,6 +20,7 @@ import type {
   WaterData,
 } from '../types'
 import { formatTime } from './datetime'
+import { consumedMilk } from './care'
 import {
   FOOD_TYPE,
   HEALTH,
@@ -46,6 +47,7 @@ export interface DaySummary {
 
   milkCount: number
   milkTotalMl: number
+  milkUnknownCount: number
 
   meals: CareRecord<'meal'>[]
   mealBrief: string[]
@@ -62,7 +64,7 @@ export interface DaySummary {
   /** 已完成的睡眠總時間（毫秒） */
   sleepTotalMs: number
   sleepCount: number
-  /** 目前正在進行中的睡眠 */
+  /** 最近一筆睡眠若尚無起床時間，由畫面另行判斷是否仍在睡。 */
   ongoingSleep?: CareRecord<'sleep'>
   sleepQualities: string[]
 
@@ -88,7 +90,14 @@ export interface DaySummary {
 }
 
 export function hasDayMetaContent(meta: DayMeta | null | undefined): boolean {
-  return Boolean(meta?.weather || meta?.weatherOther?.trim() || meta?.note?.trim())
+  return Boolean(meta?.weather || meta?.note?.trim())
+}
+
+export function milkTotalText(summary: DaySummary): string {
+  const { milkUnknownCount, milkTotalMl, milkCount } = summary
+  if (milkUnknownCount === 0) return `總計 ${milkTotalMl} ml`
+  if (milkUnknownCount === milkCount) return '實喝量未記錄'
+  return `已知 ${milkTotalMl} ml，另有 ${milkUnknownCount} 次實喝量不明`
 }
 
 function isType<T extends AnyRecord['type']>(r: AnyRecord, t: T): r is CareRecord<T> {
@@ -106,9 +115,10 @@ export function buildDaySummary(
   const s: DaySummary = {
     weather: meta?.weather,
     weatherOther: meta?.weatherOther,
-    dayNote: meta?.note,
+    dayNote: meta?.note?.trim(),
     milkCount: 0,
     milkTotalMl: 0,
+    milkUnknownCount: 0,
     meals: [],
     mealBrief: [],
     peeCount: 0,
@@ -145,8 +155,9 @@ export function buildDaySummary(
     } else if (isType(r, 'milk')) {
       const d = r.data as MilkData
       s.milkCount += 1
-      const left = typeof d.leftMl === 'number' && d.leftMl > 0 ? d.leftMl : 0
-      s.milkTotalMl += Math.max(0, (d.ml || 0) - left)
+      const consumed = consumedMilk(d)
+      if (consumed === null) s.milkUnknownCount += 1
+      else s.milkTotalMl += consumed
       if (d.spitUp === 'much') s.attention.push(`${formatTime(r.at)} 喝奶後吐奶較多`)
     } else if (isType(r, 'meal')) {
       const d = r.data as MealData
@@ -178,8 +189,9 @@ export function buildDaySummary(
       if (typeof d.ml === 'number') s.waterTotalMl += d.ml
     } else if (isType(r, 'sleep')) {
       const d = r.data as SleepData
+      s.ongoingSleep = undefined
       if (d.endAt && d.endAt > d.startAt) {
-        s.sleepTotalMs += d.endAt - d.startAt
+        s.sleepTotalMs += Math.round((d.endAt - d.startAt) / 60000) * 60000
         s.sleepCount += 1
       } else {
         s.ongoingSleep = r

@@ -101,7 +101,6 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
     const next: SupplyStatus = s.status === 'pending' ? 'notified' : s.status === 'notified' ? 'done' : 'pending'
     if (s.status === 'done') {
       const ok = await confirm({
-        icon: '↩️',
         title: '要重新列為待補充嗎？',
         message: labelOf(SUPPLY_ITEM, s.item, s.itemOther),
         confirmText: '重新列入',
@@ -120,7 +119,6 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
 
   async function handleDelete(s: SupplyItem) {
     const ok = await confirm({
-      icon: '🗑️',
       danger: true,
       title: '要刪除這項用品提醒嗎？',
       message: labelOf(SUPPLY_ITEM, s.item, s.itemOther),
@@ -146,39 +144,32 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
         </button>
       )}
 
-      <Card title="需要家長補充" icon="🧺">
+      <Card title="需要家長補充">
         <p className="hint-text" style={{ marginTop: 0 }}>
           在這裡先記下來，「傳給家長」的報告最後會自動附上這份清單。
         </p>
         <button type="button" className="btn btn-primary" onClick={() => setEditing({ ...EMPTY })}>
-          ➕ 新增要補充的用品
+          新增要補充的用品
         </button>
       </Card>
 
       {pending.length > 0 && (
-        <Notice kind="info" icon="🧺">
+        <Notice kind="info">
           目前有 {pending.length} 項用品需要家長帶來。
         </Notice>
       )}
 
       {list.length === 0 ? (
         <div className="empty-state">
-          <span className="e-icon" aria-hidden="true">
-            🧺
-          </span>
           目前沒有需要補充的用品。
         </div>
       ) : (
         list.map((s) => (
           <div key={s.id} className="list-row">
-            <span className="lr-icon" aria-hidden="true">
-              {SUPPLY_ITEM.find((i) => i.value === s.item)?.icon ?? '📦'}
-            </span>
             <div className="lr-body">
               <div className="lr-title">
                 {labelOf(SUPPLY_ITEM, s.item, s.itemOther)}
                 <span className={`badge badge-${s.status}`} style={{ marginLeft: 8 }}>
-                  <span aria-hidden="true">{SUPPLY_STATUS.find((x) => x.value === s.status)?.icon}</span>
                   {labelOf(SUPPLY_STATUS, s.status)}
                 </span>
               </div>
@@ -213,7 +204,7 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
                   })
                 }
               >
-                ✏️ 修改
+                修改
               </button>
             </div>
           </div>
@@ -223,14 +214,13 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
       <Sheet
         open={Boolean(editing)}
         title={editing?.id ? '修改用品提醒' : '新增要補充的用品'}
-        icon="🧺"
         onClose={() => {
           setEditing(null)
           setError('')
         }}
         footer={
           <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? '儲存中…' : '💾 儲存'}
+            {saving ? '儲存中…' : '儲存'}
           </button>
         }
       >
@@ -302,7 +292,7 @@ export function SuppliesScreen({ onBack }: { onBack?: () => void }) {
                   if (s) handleDelete(s)
                 }}
               >
-                🗑️ 刪除這項
+                刪除這項
               </button>
             )}
           </>

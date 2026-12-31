@@ -1,15 +1,16 @@
 /** 設定：字體、體溫提醒、時段、PIN 碼、備份還原、示範資料、資料說明。 */
 
-import { useRef, useState } from 'react'
+import { BackupRestore } from '../components/BackupRestore'
+import { useState } from 'react'
 import { NumberField } from '../components/fields'
 import { Card, Notice, Sheet, useConfirm, useToast } from '../components/ui'
-import { createBackup, daysSinceBackup, parseBackup, restoreBackup, type BackupPreview, type RestoreMode } from '../lib/backup'
+import { createBackup, daysSinceBackup } from '../lib/backup'
 import { recordsToCsv, suppliesToCsv } from '../lib/csv'
-import { fileStamp, formatFullDate } from '../lib/datetime'
-import { downloadText, readFileAsText } from '../lib/download'
+import { fileStamp } from '../lib/datetime'
+import { downloadText } from '../lib/download'
 import { DEMO_BABY_ID, clearDemoData, loadDemoData } from '../lib/demo'
 import { hashPin, isValidPin, makeSalt } from '../lib/pin'
-import { babiesDB, dayMetasDB, recordsDB, suppliesDB } from '../db'
+import { readSnapshot } from '../db'
 import { useApp } from '../store'
 
 export function SettingsScreen() {
@@ -17,8 +18,6 @@ export function SettingsScreen() {
   const { toast } = useToast()
   const confirm = useConfirm()
 
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [preview, setPreview] = useState<BackupPreview | null>(null)
   const [busy, setBusy] = useState(false)
 
   const [pinOpen, setPinOpen] = useState(false)
@@ -44,8 +43,12 @@ export function SettingsScreen() {
     try {
       const backup = await createBackup()
       downloadText(JSON.stringify(backup, null, 2), `寶寶生活紀錄備份_${fileStamp()}.json`, 'application/json')
-      await updateSettings({ lastBackupAt: Date.now() })
-      toast('已匯出備份檔，請把它存到雲端硬碟或傳給自己保管', 'ok')
+      try {
+        await updateSettings({ lastBackupAt: backup.exportedAt })
+        toast('備份檔已產生，請確認檔案已儲存並妥善保管。', 'ok')
+      } catch {
+        toast('已產生備份檔，但未能更新匯出時間。請確認檔案已儲存。', 'info')
+      }
     } catch (e) {
       console.error(e)
       toast('備份失敗，請再試一次', 'error')
@@ -54,60 +57,10 @@ export function SettingsScreen() {
     }
   }
 
-  async function handlePickBackup(file: File | undefined) {
-    if (!file) return
-    try {
-      const text = await readFileAsText(file)
-      setPreview(parseBackup(text))
-    } catch (e) {
-      console.error(e)
-      toast(e instanceof Error ? e.message : '無法讀取備份檔', 'error')
-    } finally {
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }
-
-  async function doRestore(mode: RestoreMode) {
-    if (!preview) return
-    const ok = await confirm({
-      icon: mode === 'replace' ? '⚠️' : '🔀',
-      danger: mode === 'replace',
-      title: mode === 'replace' ? '確定要取代現有資料嗎？' : '確定要合併資料嗎？',
-      message:
-        mode === 'replace'
-          ? '這支手機目前的所有寶寶與紀錄都會被刪除，改成備份檔裡的內容。\n這個動作無法復原。'
-          : '備份檔的資料會加進來。\n如果有同一筆紀錄，會以備份檔的版本為準，其他紀錄都會保留。',
-      confirmText: mode === 'replace' ? '確定取代' : '確定合併',
-      cancelText: '取消',
-    })
-    if (!ok) return
-
-    setBusy(true)
-    try {
-      const result = await restoreBackup(preview.file, mode)
-      await reloadAll()
-      setPreview(null)
-      toast(`已還原：寶寶 ${result.babies} 位、紀錄 ${result.records} 筆`, 'ok')
-    } catch (e) {
-      console.error(e)
-      toast(
-        e instanceof Error ? `還原失敗：${e.message}（原本資料沒有變動）` : '還原失敗，原本資料沒有變動',
-        'error',
-      )
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function handleExportCsv() {
     setBusy(true)
     try {
-      const [records, metas, allBabies, sup] = await Promise.all([
-        recordsDB.all(),
-        dayMetasDB.all(),
-        babiesDB.all(),
-        suppliesDB.all(),
-      ])
+      const { records, dayMetas: metas, babies: allBabies, supplies: sup } = await readSnapshot()
       downloadText(recordsToCsv(records, allBabies, metas, settings), `寶寶生活紀錄_全部_${fileStamp()}.csv`, 'text/csv;charset=utf-8')
       if (sup.length > 0) {
         downloadText(suppliesToCsv(sup, allBabies), `寶寶用品補充_${fileStamp()}.csv`, 'text/csv;charset=utf-8')
@@ -140,7 +93,6 @@ export function SettingsScreen() {
 
   async function handleClearDemo() {
     const ok = await confirm({
-      icon: '🧹',
       title: '要清除示範資料嗎？',
       message: '只會刪掉「妍妍（示範）」與她的紀錄，您自己建立的寶寶資料完全不受影響。',
       confirmText: '清除示範資料',
@@ -192,7 +144,6 @@ export function SettingsScreen() {
 
   async function handleDisablePin() {
     const ok = await confirm({
-      icon: '🔓',
       title: '要關閉 PIN 碼保護嗎？',
       message: '關閉之後，任何拿到這支手機的人都可以直接打開 App 看到紀錄。',
       confirmText: '關閉保護',
@@ -259,7 +210,7 @@ export function SettingsScreen() {
   return (
     <>
       {/* 字體大小 */}
-      <Card title="字體大小" icon="🔠">
+      <Card title="字體大小">
         <div className="toggle-row">
           <button
             type="button"
@@ -272,9 +223,6 @@ export function SettingsScreen() {
               })
             }
           >
-            <span className="c-icon" aria-hidden="true">
-              🔡
-            </span>
             <span>標準字體</span>
           </button>
           <button
@@ -288,9 +236,6 @@ export function SettingsScreen() {
               })
             }
           >
-            <span className="c-icon" aria-hidden="true">
-              🔠
-            </span>
             <span>特大字體</span>
           </button>
         </div>
@@ -298,40 +243,31 @@ export function SettingsScreen() {
       </Card>
 
       {/* 備份 */}
-      <Card title="備份與還原" icon="💾">
-        <Notice kind="warn" icon="📌">
+      <Card title="備份與還原">
+        <Notice kind="warn">
           紀錄只存在這支手機裡。手機遺失、換手機或清除瀏覽器資料，紀錄就會不見。
           <strong>建議每週匯出一次備份檔</strong>，存到雲端硬碟或傳給自己。
         </Notice>
 
         {sinceBackup !== null && (
           <p className="hint-text" style={{ marginTop: 0 }}>
-            上次備份是 {sinceBackup === 0 ? '今天' : `${sinceBackup} 天前`}。
+            上次匯出是 {sinceBackup === 0 ? '今天' : `${sinceBackup} 天前`}。
           </p>
         )}
 
         <div className="stack-12">
           <button type="button" className="btn btn-primary" onClick={handleExportBackup} disabled={busy}>
-            ⬇️ 匯出完整備份檔
+            匯出完整備份檔
           </button>
-          <label className="btn btn-secondary" style={{ margin: 0 }}>
-            ⬆️ 從備份檔還原
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              className="sr-only"
-              onChange={(e) => handlePickBackup(e.target.files?.[0])}
-            />
-          </label>
+          <BackupRestore busy={busy} setBusy={setBusy} />
           <button type="button" className="btn btn-ghost" onClick={handleExportCsv} disabled={busy}>
-            📊 匯出全部 CSV
+            匯出全部 CSV
           </button>
         </div>
       </Card>
 
       {/* 體溫提醒 */}
-      <Card title="體溫提醒" icon="🌡️">
+      <Card title="體溫提醒">
         <div className="summary-grid">
           <div className="summary-cell">
             <span className="s-label">微燒門檻</span>
@@ -352,7 +288,7 @@ export function SettingsScreen() {
             setTempOpen(true)
           }}
         >
-          ✏️ 調整門檻
+          調整門檻
         </button>
         <div className="hint-text">
           體溫達到提醒門檻時，App 會顯示「體溫偏高，建議再次確認並通知家長」。
@@ -361,22 +297,22 @@ export function SettingsScreen() {
       </Card>
 
       {/* 時段 */}
-      <Card title="時段範圍" icon="🕐">
+      <Card title="時段範圍">
         <div className="summary-grid">
           <div className="summary-cell">
-            <span className="s-label">🌅 早上從</span>
+            <span className="s-label">早上從</span>
             <div className="s-value">{settings.periods.morningStart}</div>
           </div>
           <div className="summary-cell">
-            <span className="s-label">🌞 中午從</span>
+            <span className="s-label">中午從</span>
             <div className="s-value">{settings.periods.noonStart}</div>
           </div>
           <div className="summary-cell">
-            <span className="s-label">🌆 晚上從</span>
+            <span className="s-label">晚上從</span>
             <div className="s-value">{settings.periods.eveningStart}</div>
           </div>
           <div className="summary-cell">
-            <span className="s-label">🌙 夜間從</span>
+            <span className="s-label">夜間從</span>
             <div className="s-value">{settings.periods.nightStart}</div>
           </div>
         </div>
@@ -389,16 +325,16 @@ export function SettingsScreen() {
             setPeriodOpen(true)
           }}
         >
-          ✏️ 調整時段
+          調整時段
         </button>
         <div className="hint-text">紀錄會依照時間自動分到這些時段，不需要每次自己選。</div>
       </Card>
 
       {/* PIN */}
-      <Card title="PIN 碼保護" icon="🔒">
+      <Card title="PIN 碼保護">
         {settings.pinEnabled ? (
           <>
-            <Notice kind="ok" icon="🔒">
+            <Notice kind="ok">
               已開啟。每次打開 App 都要輸入 PIN 碼。
             </Notice>
             <div className="stack-12">
@@ -412,10 +348,10 @@ export function SettingsScreen() {
                   setPinOpen(true)
                 }}
               >
-                🔁 更換 PIN 碼
+                更換 PIN 碼
               </button>
               <button type="button" className="btn btn-ghost" onClick={handleDisablePin}>
-                🔓 關閉 PIN 碼保護
+                關閉 PIN 碼保護
               </button>
             </div>
           </>
@@ -434,7 +370,7 @@ export function SettingsScreen() {
                 setPinOpen(true)
               }}
             >
-              🔒 設定 PIN 碼
+              設定 PIN 碼
             </button>
           </>
         )}
@@ -444,23 +380,23 @@ export function SettingsScreen() {
       </Card>
 
       {/* 示範資料 */}
-      <Card title="示範資料" icon="🧪">
+      <Card title="示範資料">
         <p className="hint-text" style={{ marginTop: 0 }}>
           第一次使用時，可以先看看示範寶寶「妍妍」一整天的紀錄長什麼樣子。
         </p>
         {hasDemo ? (
           <button type="button" className="btn btn-secondary" onClick={handleClearDemo} disabled={busy}>
-            🧹 清除示範資料
+            清除示範資料
           </button>
         ) : (
           <button type="button" className="btn btn-ghost" onClick={handleLoadDemo} disabled={busy}>
-            ➕ 載入示範資料
+            載入示範資料
           </button>
         )}
       </Card>
 
       {/* 關於 */}
-      <Card title="關於這個 App" icon="ℹ️">
+      <Card title="關於這個 App">
         <div className="about-text stack-8">
           <p>
             <strong>資料存在哪裡？</strong>
@@ -489,45 +425,14 @@ export function SettingsScreen() {
         </div>
       </Card>
 
-      {/* 還原確認 */}
-      <Sheet open={Boolean(preview)} title="要怎麼還原這份備份？" icon="⬆️" onClose={() => setPreview(null)}>
-        {preview && (
-          <>
-            <Notice kind="info">
-              備份時間：{formatFullDate(new Date(preview.exportedAt + 8 * 3600000).toISOString().slice(0, 10))}
-              <br />
-              內含寶寶 {preview.babyCount} 位（{preview.babyNames.join('、') || '無'}）、紀錄 {preview.recordCount} 筆、
-              用品提醒 {preview.supplyCount} 項。
-            </Notice>
-
-            <Notice kind="plain" icon="🛟">
-              還原<strong>不會</strong>直接蓋掉您現在的資料，請先選擇要用哪一種方式。
-            </Notice>
-
-            <div className="stack-12">
-              <button type="button" className="btn btn-primary" onClick={() => doRestore('merge')} disabled={busy}>
-                🔀 合併（保留現有資料，加入備份內容）
-              </button>
-              <button type="button" className="btn btn-danger" onClick={() => doRestore('replace')} disabled={busy}>
-                ⚠️ 取代（刪除現有資料，只留備份內容）
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setPreview(null)}>
-                取消
-              </button>
-            </div>
-          </>
-        )}
-      </Sheet>
-
       {/* PIN 設定 */}
       <Sheet
         open={pinOpen}
         title="設定 PIN 碼"
-        icon="🔒"
         onClose={() => setPinOpen(false)}
         footer={
           <button type="button" className="btn btn-primary" onClick={handleSavePin} disabled={busy}>
-            {busy ? '儲存中…' : '💾 儲存'}
+            {busy ? '儲存中…' : '儲存'}
           </button>
         }
       >
@@ -551,7 +456,7 @@ export function SettingsScreen() {
           error={pinError}
           masked
         />
-        <Notice kind="warn" icon="📌">
+        <Notice kind="warn">
           如果忘記 PIN 碼，只能清除 App 的資料重新開始。請務必先匯出備份檔。
         </Notice>
       </Sheet>
@@ -560,11 +465,10 @@ export function SettingsScreen() {
       <Sheet
         open={tempOpen}
         title="調整體溫提醒門檻"
-        icon="🌡️"
         onClose={() => setTempOpen(false)}
         footer={
           <button type="button" className="btn btn-primary" onClick={handleSaveTemp}>
-            💾 儲存
+            儲存
           </button>
         }
       >
@@ -591,7 +495,7 @@ export function SettingsScreen() {
           quickValues={[37.5, 38, 38.5]}
           error={tempError}
         />
-        <Notice kind="plain" icon="⚕️">
+        <Notice kind="plain">
           這些數值只是提醒用的參考值，不是醫療標準。實際處理方式請依照家長與醫師的指示。
         </Notice>
       </Sheet>
@@ -600,20 +504,19 @@ export function SettingsScreen() {
       <Sheet
         open={periodOpen}
         title="調整時段範圍"
-        icon="🕐"
         onClose={() => setPeriodOpen(false)}
         footer={
           <button type="button" className="btn btn-primary" onClick={handleSavePeriods}>
-            💾 儲存
+            儲存
           </button>
         }
       >
         {(
           [
-            ['morningStart', '🌅 早上從幾點開始'],
-            ['noonStart', '🌞 中午從幾點開始'],
-            ['eveningStart', '🌆 晚上從幾點開始'],
-            ['nightStart', '🌙 夜間從幾點開始'],
+            ['morningStart', '早上從幾點開始'],
+            ['noonStart', '中午從幾點開始'],
+            ['eveningStart', '晚上從幾點開始'],
+            ['nightStart', '夜間從幾點開始'],
           ] as const
         ).map(([key, label]) => (
           <div className="field" key={key}>
@@ -637,7 +540,7 @@ export function SettingsScreen() {
         ))}
         {periodError && (
           <p id="period-error" className="error-text" role="alert">
-            <span aria-hidden="true">⚠️</span>
+
             {periodError}
           </p>
         )}

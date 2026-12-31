@@ -1,8 +1,9 @@
 /** 匯出 CSV 備份。加上 BOM，讓 Excel 直接開啟不會變亂碼。 */
 
-import type { AnyRecord, Baby, DayMeta, MedData, Settings, SupplyItem } from '../types'
+import type { AnyRecord, Baby, DayMeta, MedData, Settings, SleepData, SupplyItem } from '../types'
 import { PERIOD_LABEL, dateKeyOf, formatFullDate, formatTime, periodOf } from './datetime'
 import { describeRecord, displayAtOf, timeTextOf } from './describe'
+import { hasDayMetaContent } from './summary'
 import { RECORD_META, SUPPLY_ITEM, SUPPLY_STATUS, WEATHER, labelOf } from './labels'
 
 function cell(v: unknown): string {
@@ -61,7 +62,8 @@ export function recordsToCsv(
       med?.taken ? formatTime(r.at) : '',
       babyName.get(r.babyId) ?? r.babyId,
       RECORD_META[r.type].label,
-      describeRecord(r, settings),
+      // 匯出的是永久保存的紀錄，不在檔案中寫入會過時的即時睡眠狀態。
+      r.type === 'sleep' && !(r.data as SleepData).endAt ? '尚未記錄起床時間' : describeRecord(r, settings),
       r.note ?? '',
       meta?.weather ? labelOf(WEATHER, meta.weather, meta.weatherOther) : '',
       meta?.note ?? '',
@@ -70,7 +72,7 @@ export function recordsToCsv(
 
   // 即使某天只有天氣或每日備註、沒有生活紀錄，也不能在完整 CSV 中遺失。
   for (const meta of [...metas].sort((a, b) => a.dateKey.localeCompare(b.dateKey))) {
-    if (daysWithRecords.has(`${meta.babyId}__${meta.dateKey}`)) continue
+    if (!hasDayMetaContent(meta) || daysWithRecords.has(`${meta.babyId}__${meta.dateKey}`)) continue
     rows.push([
       meta.dateKey,
       formatFullDate(meta.dateKey),

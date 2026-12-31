@@ -16,6 +16,18 @@ export function initPwaUpdate() {
   applyRegisteredUpdate = registerSW({
     immediate: true,
     onNeedRefresh: () => publish(true),
+    onRegisteredSW(_, registration) {
+      if (!registration) return
+      let checkedAt = Date.now()
+      const check = () => {
+        if (document.hidden || !navigator.onLine || Date.now() - checkedAt < 5 * 60000) return
+        checkedAt = Date.now()
+        registration.update().catch(() => { checkedAt = 0 })
+      }
+      document.addEventListener('visibilitychange', check)
+      window.addEventListener('pageshow', check)
+      window.addEventListener('online', check)
+    },
     onRegisterError: (error) => console.error('離線功能註冊失敗', error),
   })
 }

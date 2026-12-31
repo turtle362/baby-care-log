@@ -1,8 +1,10 @@
 /** App 外框：頁首、分頁切換、底部導覽列、首次使用引導與 PIN 鎖。 */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Card, ConfirmProvider, Notice, Sheet, ToastProvider, useToast } from './components/ui'
 import { TextField } from './components/fields'
+import { BackupRestore } from './components/BackupRestore'
+import { Icon } from './components/Icon'
 import { BabyScreen } from './screens/BabyScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LockScreen } from './screens/LockScreen'
@@ -22,46 +24,21 @@ type Overlay =
   | { kind: 'report'; dateKey: DateKey; origin: 'today' | 'history' }
   | { kind: 'supplies' }
 
-const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: 'today', label: '今天', icon: '🏡' },
-  { key: 'history', label: '歷史', icon: '📅' },
-  { key: 'baby', label: '寶寶', icon: '👶' },
-  { key: 'settings', label: '設定', icon: '⚙️' },
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'today', label: '今天' },
+  { key: 'history', label: '歷史' },
+  { key: 'baby', label: '寶寶' },
+  { key: 'settings', label: '設定' },
 ]
 
 export default function App() {
-  return (
-    <ToastProvider>
-      <ConfirmProvider>
-        <AppProvider>
-          <AppShell />
-        </AppProvider>
-      </ConfirmProvider>
-    </ToastProvider>
-  )
+  return <AppProvider><AppGate /></AppProvider>
 }
 
-function AppShell() {
-  const { ready, loadError, babies, currentBaby, settings, selectBaby } = useApp()
-  const { toast } = useToast()
-  const todayKey = useTodayKey()
-
-  const [tab, setTab] = useState<Tab>('today')
-  const [overlay, setOverlay] = useState<Overlay>(null)
-  const [historyDate, setHistoryDate] = useState<DateKey | null>(null)
+function AppGate() {
+  const { ready, loadError, settings } = useApp()
   const [unlocked, setUnlocked] = useState(false)
-  const [babyPickerOpen, setBabyPickerOpen] = useState(false)
-  const [updateAvailable, setUpdateAvailable] = useState(false)
-  const [updating, setUpdating] = useState(false)
-
   const onUnlock = useCallback(() => setUnlocked(true), [])
-
-  // 切換分頁時關閉覆蓋畫面，避免長輩不知道自己在哪一頁
-  useEffect(() => {
-    setOverlay(null)
-  }, [tab])
-
-  useEffect(() => subscribeToPwaUpdate(setUpdateAvailable), [])
 
   useEffect(() => {
     if (!settings.pinEnabled) return
@@ -76,21 +53,6 @@ function AppShell() {
     }
   }, [settings.pinEnabled])
 
-  const title = useMemo(() => {
-    if (overlay?.kind === 'report') return '傳給家長'
-    if (overlay?.kind === 'supplies') return '用品補充'
-    switch (tab) {
-      case 'today':
-        return formatFullDate(todayKey)
-      case 'history':
-        return '歷史紀錄'
-      case 'baby':
-        return '寶寶資料'
-      case 'settings':
-        return '設定'
-    }
-  }, [overlay, tab, todayKey])
-
   if (!ready) {
     return <div className="boot-screen">載入中…</div>
   }
@@ -100,6 +62,7 @@ function AppShell() {
       <div className="app">
         <main className="app-main">
           <Notice kind="warn">{loadError}</Notice>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>重新載入</button>
         </main>
       </div>
     )
@@ -109,56 +72,82 @@ function AppShell() {
     return <LockScreen settings={settings} onUnlock={onUnlock} />
   }
 
+  // 上鎖時一起卸載確認對話框與通知，避免內容出現在 PIN 畫面。
+  return (
+    <ToastProvider>
+      <ConfirmProvider>
+        <AppShell />
+      </ConfirmProvider>
+    </ToastProvider>
+  )
+}
+
+function AppShell() {
+  const { babies, currentBaby, selectBaby } = useApp()
+  const { toast } = useToast()
+  const todayKey = useTodayKey()
+
+  const [tab, setTab] = useState<Tab>('today')
+  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [historyDate, setHistoryDate] = useState<DateKey | null>(null)
+  const [babyPickerOpen, setBabyPickerOpen] = useState(false)
+  const [updateAvailable, setUpdateAvailable] = useState(false)
+  const [updating, setUpdating] = useState(false)
+
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [tab, overlay, currentBaby?.id])
+  useEffect(() => subscribeToPwaUpdate(setUpdateAvailable), [])
+
+  const title = useMemo(() => {
+    if (overlay?.kind === 'report') return '傳給家長'
+    if (overlay?.kind === 'supplies') return '用品補充'
+    switch (tab) {
+      case 'today':
+        return currentBaby?.nickname ?? '今天'
+      case 'history':
+        return '歷史紀錄'
+      case 'baby':
+        return '寶寶資料'
+      case 'settings':
+        return '設定'
+    }
+  }, [overlay, tab, currentBaby?.nickname])
+
   if (babies.length === 0) {
     return <Onboarding />
   }
 
-  const showBabySwitcher = babies.length > 1
+  const home = tab === 'today' && !overlay
+  const canSwitch = !overlay && (home || tab === 'history') && babies.length > 1
+  const age = home ? formatAge(currentBaby?.birthday) : null
+  const subtitle = home ? formatFullDate(todayKey)
+    : overlay?.kind === 'report' ? formatFullDate(overlay.dateKey)
+    : overlay || tab === 'history' ? currentBaby?.nickname : null
 
   return (
-    <div className="app">
+    <div className={home ? 'app app-today' : 'app'}>
       <header className="app-header">
-        <h1 className="screen-title">{title}</h1>
-        {tab === 'today' && currentBaby && (
-          <div className="baby-bar">
-            {showBabySwitcher ? (
-              <button type="button" className="baby-chip" onClick={() => setBabyPickerOpen(true)}>
-                <span className="baby-avatar" aria-hidden="true">
-                  {currentBaby.photo ? (
-                    <img src={currentBaby.photo} alt="" className="baby-avatar" style={{ border: 'none' }} />
-                  ) : (
-                    '👶'
-                  )}
-                </span>
-                <span>{currentBaby.nickname}</span>
-                <span aria-hidden="true">▾</span>
-              </button>
-            ) : (
-              <div className="baby-chip" style={{ border: 'none', background: 'transparent', paddingLeft: 0 }}>
-                <span className="baby-avatar" aria-hidden="true">
-                  {currentBaby.photo ? (
-                    <img src={currentBaby.photo} alt="" className="baby-avatar" style={{ border: 'none' }} />
-                  ) : (
-                    '👶'
-                  )}
-                </span>
-                <span>
-                  {currentBaby.nickname}
-                  {formatAge(currentBaby.birthday) && (
-                    <span style={{ fontWeight: 600, color: 'var(--text-2)' }}>
-                      　{formatAge(currentBaby.birthday)}
-                    </span>
-                  )}
-                </span>
-              </div>
-            )}
-          </div>
+        {home && currentBaby && (
+          <span className="baby-avatar" aria-hidden="true">
+            {currentBaby.photo ? <img src={currentBaby.photo} alt="" /> : Array.from(currentBaby.nickname)[0]}
+          </span>
+        )}
+        <div className="header-copy">
+          <h1 className="screen-title">
+            {overlay?.kind === 'report' ? currentBaby?.nickname + ' · ' : ''}{title}
+            {age && <span className="header-age">{age}</span>}
+          </h1>
+          {subtitle && <p className="screen-sub">{subtitle}</p>}
+        </div>
+        {canSwitch && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBabyPickerOpen(true)}>
+            換寶寶
+          </button>
         )}
       </header>
 
       <main className="app-main">
         {updateAvailable && (
-          <Notice kind="info" icon="🆕">
+          <Notice kind="info">
             <span>
               App 有新版本。
               <button
@@ -172,6 +161,7 @@ function AppShell() {
                   } catch (error) {
                     console.error(error)
                     setUpdating(false)
+                    toast('更新未完成，請連上網路再試一次。', 'error')
                   }
                 }}
               >
@@ -182,6 +172,7 @@ function AppShell() {
         )}
         {overlay?.kind === 'report' && currentBaby ? (
           <ReportScreen
+            key={JSON.stringify([currentBaby.id, overlay.dateKey])}
             dateKey={overlay.dateKey}
             backLabel={overlay.origin === 'history' ? '回到歷史紀錄' : '回到今天'}
             onBack={() => setOverlay(null)}
@@ -199,7 +190,10 @@ function AppShell() {
             todayKey={todayKey}
             selectedDate={historyDate ?? todayKey}
             onSelectDate={setHistoryDate}
-            onOpenReport={(dateKey) => setOverlay({ kind: 'report', dateKey, origin: 'history' })}
+            onOpenReport={(dateKey) => {
+              setHistoryDate(dateKey)
+              setOverlay({ kind: 'report', dateKey, origin: 'history' })
+            }}
           />
         ) : tab === 'baby' ? (
           <BabyScreen />
@@ -219,15 +213,13 @@ function AppShell() {
             }}
             aria-current={tab === t.key && overlay === null ? 'page' : undefined}
           >
-            <span className="nav-icon" aria-hidden="true">
-              {t.icon}
-            </span>
+            <Icon name={t.key} />
             <span>{t.label}</span>
           </button>
         ))}
       </nav>
 
-      <Sheet open={babyPickerOpen} title="換一位寶寶" icon="👶" onClose={() => setBabyPickerOpen(false)}>
+      <Sheet open={babyPickerOpen} title="換一位寶寶" onClose={() => setBabyPickerOpen(false)}>
         {babies.map((b) => (
           <button
             key={b.id}
@@ -244,7 +236,7 @@ function AppShell() {
             }}
           >
             <span className="bl-avatar" aria-hidden="true">
-              {b.photo ? <img src={b.photo} alt="" className="bl-avatar" style={{ border: 'none' }} /> : '👶'}
+              {b.photo ? <img src={b.photo} alt="" className="bl-avatar" style={{ border: 'none' }} /> : Array.from(b.nickname)[0]}
             </span>
             <span style={{ flex: 1 }}>
               <span className="bl-name" style={{ display: 'block' }}>
@@ -254,7 +246,7 @@ function AppShell() {
             </span>
             {b.id === currentBaby?.id && (
               <span className="badge badge-done">
-                <span aria-hidden="true">✓</span>使用中
+                使用中
               </span>
             )}
           </button>
@@ -306,12 +298,10 @@ function Onboarding() {
   }
 
   return (
-    <div className="app">
-      <main className="app-main" style={{ paddingTop: 32, paddingBottom: 32 }}>
+    <div className="app onboarding">
+      <main className="app-main">
         <div className="text-center" style={{ marginBottom: 20 }}>
-          <div style={{ fontSize: 64 }} aria-hidden="true">
-            🍼
-          </div>
+          <img className="app-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" width="64" height="64" />
           <h1 className="screen-title">保母寶寶生活紀錄</h1>
           <p className="screen-sub">先填寫寶寶的暱稱，就可以開始記錄了。</p>
         </div>
@@ -327,25 +317,20 @@ function Onboarding() {
             placeholder="例如：妍妍"
             maxLength={20}
             error={error}
-            hint="其他資料（照片、生日、家長聯絡方式）之後可以在「寶寶」頁補上。"
+            hint="照片、生日和聯絡方式可在「寶寶」頁補上。"
           />
           <button type="button" className="btn btn-primary" onClick={handleCreate} disabled={busy}>
-            ✅ 開始使用
+            開始使用
           </button>
         </Card>
 
-        <Card title="想先看看怎麼用？" icon="🧪">
-          <p className="hint-text" style={{ marginTop: 0 }}>
-            可以載入示範寶寶「妍妍」一整天的紀錄，看看畫面長什麼樣子。之後在「設定」裡可以一鍵清除。
-          </p>
+        <div className="stack-12">
+          <BackupRestore busy={busy} setBusy={setBusy} />
           <button type="button" className="btn btn-ghost" onClick={handleDemo} disabled={busy}>
-            ➕ 載入示範資料
+            載入示範資料
           </button>
-        </Card>
-
-        <Notice kind="plain" icon="🔒">
-          所有資料都存在您自己的手機裡，不需要註冊、不會上傳，沒有網路也可以使用。
-        </Notice>
+        </div>
+        <p className="hint-text">示範資料可在「設定」清除。紀錄只存在這台裝置，離線也能用，請定期備份。</p>
       </main>
     </div>
   )

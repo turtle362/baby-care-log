@@ -6,7 +6,7 @@
 
 import { useId, type ReactNode } from 'react'
 import type { Choice } from '../lib/labels'
-import { dateKeyOf, epochFrom, formatShortDate, formatTime, toTaipei } from '../lib/datetime'
+import { dateKeyOf, epochFrom, formatShortDate, formatTime } from '../lib/datetime'
 
 // ─────────────────────────── 時間 ───────────────────────────
 
@@ -44,19 +44,19 @@ export function TimeField({
     if (!m) return
     const hh = Math.min(23, Number(m[1]))
     const mm = Math.min(59, Number(m[2]))
-    const baseDate = rollForwardAfter === undefined ? dateKeyOf(value) : dateKey
+    const baseDate = rollForwardAfter === undefined ? dateKeyOf(value) : dateKeyOf(rollForwardAfter)
     let next = epochFrom(baseDate, hh, mm)
-    if (rollForwardAfter !== undefined && next <= rollForwardAfter) next += 24 * 60 * 60 * 1000
+    if (rollForwardAfter !== undefined && next < Math.floor(rollForwardAfter / 60000) * 60000) next += 24 * 60 * 60 * 1000
     onChange(next)
   }
 
-  const nowParts = toTaipei(Date.now())
   const valueDateKey = dateKeyOf(value)
 
   return (
     <div className="field">
-      <label className="field-label" htmlFor={id}>
+      <label className="field-label time-label" htmlFor={id}>
         {label}
+        <span aria-hidden="true">{formatTime(value)}</span>
       </label>
       <div className="time-row">
         <button type="button" className="time-step" onClick={() => step(-5)} aria-label="時間往前 5 分鐘">
@@ -81,7 +81,7 @@ export function TimeField({
       )}
       {onNow && (
         <button type="button" className="btn btn-ghost btn-sm time-now" onClick={onNow}>
-          🕐 使用目前時刻（{String(nowParts.hour).padStart(2, '0')}:{String(nowParts.minute).padStart(2, '0')}）
+          使用目前時刻
         </button>
       )}
     </div>
@@ -135,11 +135,6 @@ export function ChoiceField<T extends string>({
               aria-pressed={on}
               onClick={() => onChange(allowClear && on ? undefined : o.value)}
             >
-              {o.icon && (
-                <span className="c-icon" aria-hidden="true">
-                  {o.icon}
-                </span>
-              )}
               <span>{o.label}</span>
             </button>
           )
@@ -147,7 +142,7 @@ export function ChoiceField<T extends string>({
       </div>
       {error && (
         <p id={errorId} className="error-text" role="alert">
-          <span aria-hidden="true">⚠️</span>
+
           {error}
         </p>
       )}
@@ -198,11 +193,6 @@ export function MultiChoiceField({
           const on = values.includes(o.value)
           return (
             <button key={o.value} type="button" className="choice" aria-pressed={on} onClick={() => toggle(o.value)}>
-              {o.icon && (
-                <span className="c-icon" aria-hidden="true">
-                  {o.icon}
-                </span>
-              )}
               <span>{o.label}</span>
             </button>
           )
@@ -210,7 +200,7 @@ export function MultiChoiceField({
       </div>
       {error && (
         <p id={errorId} className="error-text" role="alert">
-          <span aria-hidden="true">⚠️</span>
+
           {error}
         </p>
       )}
@@ -226,31 +216,21 @@ export function YesNoField({
   onChange,
   yesText = '是',
   noText = '否',
-  yesIcon = '✅',
-  noIcon = '⬜',
 }: {
   label: string
   value: boolean
   onChange: (v: boolean) => void
   yesText?: string
   noText?: string
-  yesIcon?: string
-  noIcon?: string
 }) {
   return (
     <div className="field">
       <span className="field-label">{label}</span>
       <div className="toggle-row" role="group" aria-label={label}>
         <button type="button" className="choice" aria-pressed={value} onClick={() => onChange(true)}>
-          <span className="c-icon" aria-hidden="true">
-            {yesIcon}
-          </span>
           <span>{yesText}</span>
         </button>
         <button type="button" className="choice" aria-pressed={!value} onClick={() => onChange(false)}>
-          <span className="c-icon" aria-hidden="true">
-            {noIcon}
-          </span>
           <span>{noText}</span>
         </button>
       </div>
@@ -340,7 +320,7 @@ export function NumberField({
       )}
       {error && (
         <p id={errorId} className="error-text" role="alert">
-          <span aria-hidden="true">⚠️</span>
+
           {error}
         </p>
       )}
@@ -395,7 +375,7 @@ export function TextField({
       />
       {error && (
         <p id={errorId} className="error-text" role="alert">
-          <span aria-hidden="true">⚠️</span>
+
           {error}
         </p>
       )}

@@ -4,10 +4,10 @@
  * 還原時一定先讓使用者選擇「合併」或「取代」，不會直接蓋掉現有資料。
  */
 
-import { babiesDB, dayMetasDB, recordsDB, restoreDataAtomically, settingsDB, suppliesDB } from '../db'
+import { babiesDB, readSnapshot, restoreDataAtomically, settingsDB } from '../db'
 import { DEFAULT_SETTINGS } from '../defaults'
 import type { AnyRecord, Baby, BackupFile, DayMeta, RecordType, Settings, SupplyItem } from '../types'
-import { dateKeyOf } from './datetime'
+import { dateKeyOf, TAIPEI_OFFSET_MS } from './datetime'
 import {
   AMOUNT3,
   DIAPER_CONTENT,
@@ -32,13 +32,7 @@ import {
 } from './labels'
 
 export async function createBackup(): Promise<BackupFile> {
-  const [babies, records, dayMetas, supplies, settings] = await Promise.all([
-    babiesDB.all(),
-    recordsDB.all(),
-    dayMetasDB.all(),
-    suppliesDB.all(),
-    settingsDB.get(),
-  ])
+  const { babies, records, dayMetas, supplies, settings } = await readSnapshot()
 
   const safeSettings: Partial<Settings> | undefined = settings
     ? {
@@ -46,10 +40,6 @@ export async function createBackup(): Promise<BackupFile> {
         tempMildThreshold: settings.tempMildThreshold,
         tempAlertThreshold: settings.tempAlertThreshold,
         periods: settings.periods,
-        lastMilkMl: settings.lastMilkMl,
-        lastMilkKind: settings.lastMilkKind,
-        lastMealFood: settings.lastMealFood,
-        lastMealFoodTypes: settings.lastMealFoodTypes,
         // PIN 不放進備份檔，避免備份檔外流時被推算
       }
     : undefined
@@ -189,7 +179,7 @@ function validRecordData(type: RecordType, data: unknown): boolean {
     case 'sleep':
       return (
         isFiniteNumber(data.startAt) &&
-        (data.endAt === undefined || (isFiniteNumber(data.endAt) && data.endAt > data.startAt)) &&
+        (data.endAt === undefined || (isFiniteNumber(data.endAt) && data.endAt > data.startAt && isDateKey(dateKeyOf(data.endAt)))) &&
         (data.quality === undefined || isOneOf(data.quality, SLEEP_VALUES)) &&
         isOptionalString(data.qualityOther)
       )
@@ -209,7 +199,7 @@ function validRecordData(type: RecordType, data: unknown): boolean {
         isOneOf(data.form, MED_VALUES) &&
         isOptionalString(data.formOther) &&
         typeof data.dose === 'string' &&
-        (data.scheduledAt === undefined || isFiniteNumber(data.scheduledAt)) &&
+        (data.scheduledAt === undefined || (isFiniteNumber(data.scheduledAt) && isDateKey(dateKeyOf(data.scheduledAt)))) &&
         typeof data.taken === 'boolean' &&
         isOptionalString(data.afterCondition)
       )
@@ -275,22 +265,7 @@ function cleanSettings(value: unknown): Partial<Settings> | undefined {
     }
     clean.periods = periods as Settings['periods']
   }
-  if (value.lastMilkMl !== undefined) {
-    if (!isFiniteNumber(value.lastMilkMl) || value.lastMilkMl <= 0 || value.lastMilkMl > 1000) fail('常用奶量不正確')
-    clean.lastMilkMl = value.lastMilkMl
-  }
-  if (value.lastMilkKind !== undefined) {
-    if (!isOneOf(value.lastMilkKind, MILK_VALUES)) fail('常用奶類不正確')
-    clean.lastMilkKind = value.lastMilkKind as Settings['lastMilkKind']
-  }
-  if (value.lastMealFood !== undefined) {
-    if (typeof value.lastMealFood !== 'string') fail('常用餐點不正確')
-    clean.lastMealFood = value.lastMealFood
-  }
-  if (value.lastMealFoodTypes !== undefined) {
-    if (!isStringArray(value.lastMealFoodTypes, FOOD_VALUES)) fail('常用食物種類不正確')
-    clean.lastMealFoodTypes = value.lastMealFoodTypes
-  }
+  // 舊版的全域奶量、餐點不屬於特定寶寶，不再匯入或套用。
   return clean
 }
 
@@ -306,6 +281,9 @@ export function parseBackup(text: string): BackupPreview {
   }
   if (json.version !== 1) fail(`不支援的備份版本（${String(json.version ?? '未標示')}）`)
   if (!Array.isArray(json.dayMetas) || !Array.isArray(json.supplies)) fail('每日資料或用品資料缺漏')
+
+  if (json.babies.length === 0) fail('沒有寶寶資料，不能用空白備份還原')
+  if (!isFiniteNumber(json.exportedAt) || !isDateKey(dateKeyOf(json.exportedAt))) fail('備份時間不正確')
 
   const babies: Baby[] = json.babies.map((value, index) => {
     if (
@@ -341,17 +319,21 @@ export function parseBackup(text: string): BackupPreview {
     if (
       !isObject(value) ||
       typeof value.id !== 'string' ||
-      recordIds.has(value.id) ||
+      !value.id || recordIds.has(value.id) ||
       typeof value.babyId !== 'string' ||
       !babyIds.has(value.babyId) ||
       !isOneOf(value.type, RECORD_TYPES) ||
       !isFiniteNumber(value.at) ||
+      !isDateKey(dateKeyOf(value.at)) ||
       !validRecordData(value.type as RecordType, value.data) ||
       !isOptionalString(value.note) ||
       !isFiniteNumber(value.createdAt) ||
       !isFiniteNumber(value.updatedAt)
     ) {
       fail(`第 ${index + 1} 筆生活紀錄格式不正確`)
+    }
+    if (value.type === 'sleep' && isObject(value.data) && value.data.startAt !== value.at) {
+      fail(`第 ${index + 1} 筆的入睡時間與紀錄時間不一致`)
     }
     recordIds.add(value.id)
     return {
@@ -385,7 +367,7 @@ export function parseBackup(text: string): BackupPreview {
     if (
       !isObject(value) ||
       typeof value.id !== 'string' ||
-      supplyIds.has(value.id) ||
+      !value.id || supplyIds.has(value.id) ||
       typeof value.babyId !== 'string' ||
       !babyIds.has(value.babyId) ||
       !isOneOf(value.item, SUPPLY_VALUES) ||
@@ -410,7 +392,7 @@ export function parseBackup(text: string): BackupPreview {
   const clean: BackupFile = {
     app: 'baby-care-log',
     version: 1,
-    exportedAt: isFiniteNumber(json.exportedAt) ? json.exportedAt : Date.now(),
+    exportedAt: json.exportedAt,
     babies,
     records,
     dayMetas,
@@ -482,5 +464,6 @@ export async function restoreBackup(file: BackupFile, mode: RestoreMode): Promis
 /** 距離上次備份幾天，用來溫和提醒使用者 */
 export function daysSinceBackup(lastBackupAt: number | undefined, now = Date.now()): number | null {
   if (!lastBackupAt) return null
-  return Math.floor((now - lastBackupAt) / 86400000)
+  const day = (ms: number) => Math.floor((ms + TAIPEI_OFFSET_MS) / 86400000)
+  return Math.max(0, day(now) - day(lastBackupAt))
 }

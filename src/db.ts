@@ -3,7 +3,7 @@
  * 刻意不使用外部套件：程式碼不多、可完全掌握，也少一個離線時的相依風險。
  */
 
-import type { AnyRecord, Baby, DateKey, DayMeta, ID, Settings, SleepData, SupplyItem } from './types'
+import type { AnyRecord, Baby, DateKey, DayMeta, ID, Settings, SupplyItem } from './types'
 
 const DB_NAME = 'baby-care-log'
 const DB_VERSION = 1
@@ -70,6 +70,7 @@ function openDB(): Promise<IDBDatabase> {
         return
       }
       settled = true
+      db.onclose = () => { dbPromise = null }
       db.onversionchange = () => {
         db.close()
         dbPromise = null
@@ -95,7 +96,15 @@ function tx<T>(
         t.oncomplete = () => resolve(result)
         t.onerror = () => reject(t.error ?? new Error('資料庫操作失敗'))
         t.onabort = () => reject(t.error ?? new Error('資料庫操作被中斷'))
-        Promise.resolve(fn(t))
+        let operation: Promise<T> | T
+        try {
+          operation = fn(t)
+        } catch (error) {
+          t.abort()
+          reject(error)
+          return
+        }
+        Promise.resolve(operation)
           .then((r) => {
             result = r
           })
@@ -159,15 +168,22 @@ export const recordsDB = {
       reqToPromise<AnyRecord[]>(t.objectStore(STORE.records).index('babyId').getAll(IDBKeyRange.only(babyId))),
     ),
 
-  /** 不受日期限制，找出最近一筆尚未起床的睡眠。 */
-  ongoingSleepByBaby: async (babyId: ID) => {
-    const all = await tx(STORE.records, 'readonly', (t) =>
-      reqToPromise<AnyRecord[]>(t.objectStore(STORE.records).index('babyId').getAll(IDBKeyRange.only(babyId))),
-    )
-    return all
-      .filter((r) => r.type === 'sleep' && !(r.data as SleepData).endAt)
-      .sort((a, b) => b.at - a.at)[0]
-  },
+  /** 日曆只需要日期，逐個不同的索引鍵讀取，不複製整月的紀錄內容。 */
+  daysInRange: (babyId: ID, fromKey: DateKey, toKey: DateKey) =>
+    tx(STORE.records, 'readonly', (t) =>
+      new Promise<DateKey[]>((resolve, reject) => {
+        const range = IDBKeyRange.bound([babyId, fromKey], [babyId, toKey])
+        const request = t.objectStore(STORE.records).index('babyId_dateKey').openKeyCursor(range, 'nextunique')
+        const days: DateKey[] = []
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const cursor = request.result
+          if (!cursor) return resolve(days)
+          days.push((cursor.key as [ID, DateKey])[1])
+          cursor.continue()
+        }
+      }),
+    ),
 
   /** 某位寶寶在日期區間內的紀錄（含頭含尾），供日曆與歷史查詢使用 */
   byRange: (babyId: ID, fromKey: DateKey, toKey: DateKey) =>
@@ -206,6 +222,12 @@ export const recordsDB = {
 // ─────────────────────────── 每日基本資料 ───────────────────────────
 
 export const dayMetasDB = {
+  byRange: (babyId: ID, fromKey: DateKey, toKey: DateKey) =>
+    tx(STORE.dayMetas, 'readonly', (t) =>
+      reqToPromise<DayMeta[]>(
+        t.objectStore(STORE.dayMetas).getAll(IDBKeyRange.bound(`${babyId}__${fromKey}`, `${babyId}__${toKey}`)),
+      ),
+    ),
   all: () => getAllFrom<DayMeta>(STORE.dayMetas),
   byBaby: (babyId: ID) =>
     tx(STORE.dayMetas, 'readonly', (t) =>
@@ -266,6 +288,20 @@ export const settingsDB = {
 }
 
 // ─────────────────────── 跨資料表原子操作 ───────────────────────
+
+/** 備份只讀一次一致的快照，避免不同資料表處於儲存前後的不同時間點。 */
+export function readSnapshot() {
+  return tx(Object.values(STORE), 'readonly', async (t) => {
+    const [babies, records, dayMetas, supplies, settings] = await Promise.all([
+      reqToPromise<Baby[]>(t.objectStore(STORE.babies).getAll()),
+      reqToPromise<AnyRecord[]>(t.objectStore(STORE.records).getAll()),
+      reqToPromise<DayMeta[]>(t.objectStore(STORE.dayMetas).getAll()),
+      reqToPromise<SupplyItem[]>(t.objectStore(STORE.supplies).getAll()),
+      reqToPromise<Settings | undefined>(t.objectStore(STORE.settings).get('app')),
+    ])
+    return { babies, records, dayMetas, supplies, settings }
+  })
+}
 
 /** 刪除寶寶及全部關聯資料；任一步失敗會整筆回滾。 */
 export async function deleteBabyData(babyId: ID): Promise<void> {

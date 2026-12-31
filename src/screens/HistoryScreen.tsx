@@ -1,6 +1,8 @@
 /** 歷史紀錄：用日曆挑日期，查看、補登或修改過去的紀錄。 */
 
 import { useEffect, useMemo, useState } from 'react'
+import { Icon } from '../components/Icon'
+import { activeSleep } from '../lib/care'
 import { RecordSheet } from '../components/RecordSheet'
 import { SummaryCard } from '../components/SummaryCard'
 import { Timeline } from '../components/Timeline'
@@ -13,7 +15,7 @@ import {
 } from '../lib/datetime'
 import { RECORD_META } from '../lib/labels'
 import { buildDaySummary, hasDayMetaContent } from '../lib/summary'
-import { useApp, useDayMeta, useDayRecords, useNow, useRangeDayMetas, useRangeRecords } from '../store'
+import { useApp, useDayMeta, useDayRecords, useNow, useCalendar } from '../store'
 import type { AnyRecord, DateKey, RecordType } from '../types'
 
 const ALL_TYPES: RecordType[] = [
@@ -48,35 +50,15 @@ export function HistoryScreen({
   const { currentBaby, settings } = useApp()
   const now = useNow(30000)
 
-  const [month, setMonth] = useState(() => {
-    return { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) }
-  })
+  const month = useMemo(() => ({ year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) }), [selected])
   const [typeFilter, setTypeFilter] = useState<RecordType | 'all'>('all')
   const [sheet, setSheet] = useState<{ type: RecordType; record?: AnyRecord | null } | null>(null)
   const [addOpen, setAddOpen] = useState(false)
 
   const monthFrom: DateKey = `${month.year}-${String(month.month).padStart(2, '0')}-01`
   const monthTo: DateKey = `${month.year}-${String(month.month).padStart(2, '0')}-31`
-  const {
-    records: monthRecords,
-    loading: monthLoading,
-    error: monthRecordsError,
-    retry: retryMonthRecords,
-  } = useRangeRecords(
-    currentBaby?.id,
-    monthFrom,
-    monthTo,
-  )
-  const {
-    metas: monthMetas,
-    loading: monthMetasLoading,
-    error: monthMetasError,
-    retry: retryMonthMetas,
-  } = useRangeDayMetas(
-    currentBaby?.id,
-    monthFrom,
-    monthTo,
-  )
+  const { days: monthDays, metas: monthMetas, loading: monthLoading, error: monthError, retry: retryMonth } =
+    useCalendar(currentBaby?.id, monthFrom, monthTo)
 
   const { records, loading: recordsLoading, error: recordsError, retry: retryRecords } = useDayRecords(
     currentBaby?.id,
@@ -87,10 +69,10 @@ export function HistoryScreen({
   const daysWithData = useMemo(
     () =>
       new Set([
-        ...monthRecords.map((record) => record.dateKey),
+        ...monthDays,
         ...monthMetas.filter(hasDayMetaContent).map((item) => item.dateKey),
       ]),
-    [monthRecords, monthMetas],
+    [monthDays, monthMetas],
   )
 
   const summary = useMemo(
@@ -107,7 +89,6 @@ export function HistoryScreen({
   const cells = useMemo(() => monthGrid(month.year, month.month), [month])
   const dataLoading = recordsLoading || metaLoading
   const dataError = recordsError ?? metaError
-  const monthError = monthRecordsError ?? monthMetasError
   const hasDayData = records.length > 0 || hasDayMetaContent(meta)
   const isHistorical = selected !== todayKey
 
@@ -117,17 +98,10 @@ export function HistoryScreen({
     setAddOpen(false)
   }, [currentBaby?.id, selected])
 
-  useEffect(() => {
-    setMonth({ year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) })
-  }, [selected])
-
+  const activeSleepId = isHistorical ? undefined : activeSleep(records, selected, now)?.id
   if (!currentBaby) return null
 
-  const selectDate = (key: DateKey) => {
-    onSelectDate(key)
-    setMonth({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) })
-  }
-
+  const selectDate = onSelectDate
   const shiftMonth = (delta: number) => {
     const absoluteMonth = month.year * 12 + (month.month - 1) + delta
     const year = Math.floor(absoluteMonth / 12)
@@ -172,7 +146,7 @@ export function HistoryScreen({
                 className={classes.join(' ')}
                 onClick={() => selectDate(key)}
                 aria-label={`${formatFullDate(key)}${key === todayKey ? '，今天' : ''}${
-                  !monthLoading && !monthMetasLoading && !monthError
+                  !monthLoading && !monthError
                     ? daysWithData.has(key)
                       ? '，有紀錄'
                       : '，沒有紀錄'
@@ -186,16 +160,14 @@ export function HistoryScreen({
             )
           })}
         </div>
-        <div className="btn-row mt-16">
+        <div className="btn-row calendar-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectDate(shiftDateKey(selected, -1))}>
             ‹ 前一天
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => {
-              selectDate(todayKey)
-            }}
+            onClick={() => selectDate(todayKey)}
           >
             回到今天
           </button>
@@ -205,9 +177,9 @@ export function HistoryScreen({
         </div>
       </div>
 
-      {(dataLoading || monthLoading || monthMetasLoading) && (
+      {(dataLoading || monthLoading) && (
         <div role="status">
-          <Notice kind="info" icon="⏳">
+          <Notice kind="info">
             正在載入 {formatFullDate(selected)} 的資料…
           </Notice>
         </div>
@@ -219,10 +191,7 @@ export function HistoryScreen({
           <button
             type="button"
             className="btn btn-secondary btn-sm mt-8"
-            onClick={() => {
-              retryMonthRecords()
-              retryMonthMetas()
-            }}
+            onClick={retryMonth}
           >
             重新載入日曆標記
           </button>
@@ -245,7 +214,7 @@ export function HistoryScreen({
         </Notice>
       )}
 
-      <Card title={`${currentBaby.nickname}｜${formatFullDate(selected)}`} icon="📅">
+      <Card title={`${currentBaby.nickname}｜${formatFullDate(selected)}`}>
         <div className="stack-12">
           <button
             type="button"
@@ -273,47 +242,27 @@ export function HistoryScreen({
       </Card>
 
       {!dataLoading && !dataError && (
-        <SummaryCard summary={summary} title="這一天的概況" historical={isHistorical} />
+        <SummaryCard summary={summary} title="這一天的概況" historical={isHistorical} activeSleepId={activeSleepId} />
       )}
 
       {!dataLoading && !dataError && (
-        <Card title="紀錄內容" icon="🕐">
-          <div className="field">
-            <span className="field-label">只看哪一種紀錄</span>
-            <div className="choice-grid cols-3">
-              <button
-                type="button"
-                className="choice"
-                aria-pressed={typeFilter === 'all'}
-                onClick={() => setTypeFilter('all')}
-              >
-                <span className="c-icon" aria-hidden="true">
-                  📚
-                </span>
-                <span>全部</span>
-              </button>
-              {ALL_TYPES.filter((t) => records.some((r) => r.type === t)).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className="choice"
-                  aria-pressed={typeFilter === t}
-                  onClick={() => setTypeFilter(t)}
-                >
-                  <span className="c-icon" aria-hidden="true">
-                    {RECORD_META[t].icon}
-                  </span>
-                  <span>{RECORD_META[t].label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
+        <Card title="紀錄內容">
+          {records.length > 0 && (
+            <label className="field-label">
+              篩選紀錄
+              <select className="input" value={typeFilter} onChange={e => setTypeFilter(e.target.value as RecordType | 'all')}>
+                <option value="all">全部（{records.length} 筆）</option>
+                {ALL_TYPES.filter(t => records.some(r => r.type === t) || t === typeFilter).map(t => (
+                  <option key={t} value={t}>{RECORD_META[t].label}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <Timeline
             records={filtered}
             settings={settings}
             now={now}
-            historical={isHistorical}
+            activeSleepId={activeSleepId}
             onEdit={(r) => setSheet({ type: r.type, record: r })}
             emptyText={
               records.length === 0
@@ -324,7 +273,7 @@ export function HistoryScreen({
         </Card>
       )}
 
-      <Sheet open={addOpen} title={`補登 ${formatFullDate(selected)}`} icon="➕" onClose={() => setAddOpen(false)}>
+      <Sheet open={addOpen} title={`補登 ${formatFullDate(selected)}`} onClose={() => setAddOpen(false)}>
         <p className="hint-text" style={{ marginTop: 0, marginBottom: 16 }}>
           選一個要補登的項目，時間可以自己調整。
         </p>
@@ -339,9 +288,7 @@ export function HistoryScreen({
                 setSheet({ type: t })
               }}
             >
-              <span className="q-icon" aria-hidden="true">
-                {RECORD_META[t].icon}
-              </span>
+              <Icon name={t} />
               <span>{RECORD_META[t].label}</span>
             </button>
           ))}
@@ -353,6 +300,7 @@ export function HistoryScreen({
           open
           type={sheet.type}
           dateKey={selected}
+          recent={records}
           babyId={currentBaby.id}
           record={sheet.record}
           onClose={() => setSheet(null)}

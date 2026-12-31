@@ -1,8 +1,4 @@
-/**
- * 所有中文標籤與圖示集中管理。
- * 圖示使用系統內建 emoji：不需下載字型、離線可用、彩色且夠大，
- * 老花眼也容易辨認。畫面上一律「圖示＋中文字」同時出現，不會只靠圖示或顏色表達。
- */
+/** 中文標籤與選項。紀錄圖示由 Icon 元件提供，離線可用。 */
 
 import type {
   Amount3,
@@ -25,173 +21,172 @@ import type {
 export interface Choice<T extends string = string> {
   value: T
   label: string
-  icon?: string
 }
 
-export const RECORD_META: Record<RecordType, { label: string; icon: string; color: string }> = {
-  arrive: { label: '到保母家', icon: '🏠', color: '#5B8C5A' },
-  milk: { label: '喝奶', icon: '🍼', color: '#4A90B8' },
-  meal: { label: '吃飯', icon: '🍚', color: '#E08A3C' },
-  pee: { label: '尿尿', icon: '💧', color: '#6BA8C9' },
-  poop: { label: '便便', icon: '💩', color: '#A0724A' },
-  diaper: { label: '換尿布', icon: '🧷', color: '#B07AA1' },
-  water: { label: '喝水', icon: '🥛', color: '#5FA8B8' },
-  sleep: { label: '睡覺', icon: '😴', color: '#6C6BA8' },
-  temp: { label: '量體溫', icon: '🌡️', color: '#C8553D' },
-  med: { label: '吃藥', icon: '💊', color: '#8E6BB8' },
-  mood: { label: '情緒', icon: '🙂', color: '#D9A441' },
-  health: { label: '健康狀況', icon: '🩺', color: '#3D8C8C' },
-  bath: { label: '洗澡', icon: '🛁', color: '#4FA3C7' },
-  leave: { label: '回家', icon: '🚗', color: '#7A6A5A' },
-  other: { label: '其他紀錄', icon: '📝', color: '#7A7A7A' },
+export const RECORD_META: Record<RecordType, { label: string }> = {
+  arrive: { label: '到保母家' },
+  milk: { label: '喝奶' },
+  meal: { label: '吃飯' },
+  pee: { label: '尿尿' },
+  poop: { label: '便便' },
+  diaper: { label: '換尿布' },
+  water: { label: '喝水' },
+  sleep: { label: '睡覺' },
+  temp: { label: '量體溫' },
+  med: { label: '吃藥' },
+  mood: { label: '情緒' },
+  health: { label: '健康狀況' },
+  bath: { label: '洗澡' },
+  leave: { label: '回家' },
+  other: { label: '其他紀錄' },
 }
 
 /** 起床是睡覺紀錄的一部分，但畫面上要有自己的名字 */
-export const WAKE_META = { label: '起床', icon: '☀️', color: '#E0A33C' }
+export const WAKE_META = { label: '起床' }
 
 export const WEATHER: Choice<Weather>[] = [
-  { value: 'sunny', label: '晴天', icon: '☀️' },
-  { value: 'cloudy', label: '陰天', icon: '☁️' },
-  { value: 'rainy', label: '雨天', icon: '🌧️' },
-  { value: 'other', label: '其他', icon: '🌤️' },
+  { value: 'sunny', label: '晴天' },
+  { value: 'cloudy', label: '陰天' },
+  { value: 'rainy', label: '雨天' },
+  { value: 'other', label: '其他' },
 ]
 
 export const AMOUNT3: Choice<Amount3>[] = [
-  { value: 'little', label: '少', icon: '▪️' },
-  { value: 'normal', label: '正常', icon: '◼️' },
-  { value: 'much', label: '多', icon: '⬛' },
+  { value: 'little', label: '少' },
+  { value: 'normal', label: '正常' },
+  { value: 'much', label: '多' },
 ]
 
 export const EAT_AMOUNT: Choice<EatAmount>[] = [
-  { value: 'little', label: '少量', icon: '🥄' },
-  { value: 'half', label: '一半', icon: '🍽️' },
-  { value: 'most', label: '大部分', icon: '😋' },
-  { value: 'all', label: '吃完', icon: '💯' },
-  { value: 'refused', label: '拒吃', icon: '🙅' },
+  { value: 'little', label: '少量' },
+  { value: 'half', label: '一半' },
+  { value: 'most', label: '大部分' },
+  { value: 'all', label: '吃完' },
+  { value: 'refused', label: '拒吃' },
 ]
 
 export const MILK_KIND: Choice<MilkKind>[] = [
-  { value: 'formula', label: '配方奶', icon: '🥛' },
-  { value: 'breast', label: '母乳', icon: '🤱' },
-  { value: 'fresh', label: '鮮奶', icon: '🐄' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'formula', label: '配方奶' },
+  { value: 'breast', label: '母乳' },
+  { value: 'fresh', label: '鮮奶' },
+  { value: 'other', label: '其他' },
 ]
 
 export const MILK_QUICK_ML = [60, 90, 120, 150, 180, 210]
 
 export const SPIT_UP: Choice<SpitUp>[] = [
-  { value: 'none', label: '沒有', icon: '👍' },
-  { value: 'little', label: '一點點', icon: '💦' },
-  { value: 'much', label: '比較多', icon: '⚠️' },
+  { value: 'none', label: '沒有' },
+  { value: 'little', label: '一點點' },
+  { value: 'much', label: '比較多' },
 ]
 
 export const MEAL_KIND: Choice<MealKind>[] = [
-  { value: 'breakfast', label: '早餐', icon: '🌅' },
-  { value: 'lunch', label: '午餐', icon: '🍱' },
-  { value: 'dinner', label: '晚餐', icon: '🌙' },
-  { value: 'snack', label: '點心', icon: '🍪' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'breakfast', label: '早餐' },
+  { value: 'lunch', label: '午餐' },
+  { value: 'dinner', label: '晚餐' },
+  { value: 'snack', label: '點心' },
+  { value: 'other', label: '其他' },
 ]
 
 /** 食物種類，對應紙本表格 */
 export const FOOD_TYPE: Choice[] = [
-  { value: 'ricePowder', label: '米麥粉／米糊', icon: '🥣' },
-  { value: 'porridge', label: '粥', icon: '🍚' },
-  { value: 'rice', label: '飯', icon: '🍙' },
-  { value: 'fruit', label: '水果汁／水果泥', icon: '🍎' },
-  { value: 'vegetable', label: '蔬菜汁／蔬菜泥', icon: '🥦' },
-  { value: 'meat', label: '肉泥', icon: '🍗' },
-  { value: 'egg', label: '蛋／蛋黃泥', icon: '🥚' },
-  { value: 'fish', label: '魚', icon: '🐟' },
-  { value: 'noodle', label: '麵食', icon: '🍜' },
-  { value: 'biscuit', label: '餅乾', icon: '🍪' },
-  { value: 'bread', label: '麵包', icon: '🍞' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'ricePowder', label: '米麥粉／米糊' },
+  { value: 'porridge', label: '粥' },
+  { value: 'rice', label: '飯' },
+  { value: 'fruit', label: '水果汁／水果泥' },
+  { value: 'vegetable', label: '蔬菜汁／蔬菜泥' },
+  { value: 'meat', label: '肉泥' },
+  { value: 'egg', label: '蛋／蛋黃泥' },
+  { value: 'fish', label: '魚' },
+  { value: 'noodle', label: '麵食' },
+  { value: 'biscuit', label: '餅乾' },
+  { value: 'bread', label: '麵包' },
+  { value: 'other', label: '其他' },
 ]
 
 export const POOP_STATUS: Choice<PoopStatus>[] = [
-  { value: 'normal', label: '正常', icon: '🟤' },
-  { value: 'hard', label: '偏硬', icon: '🪨' },
-  { value: 'soft', label: '偏軟', icon: '🫓' },
-  { value: 'loose', label: '稀便', icon: '💧' },
-  { value: 'watery', label: '水便', icon: '🌊' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'normal', label: '正常' },
+  { value: 'hard', label: '偏硬' },
+  { value: 'soft', label: '偏軟' },
+  { value: 'loose', label: '稀便' },
+  { value: 'watery', label: '水便' },
+  { value: 'other', label: '其他' },
 ]
 
 export const POOP_SMELL: Choice<PoopSmell>[] = [
-  { value: 'normal', label: '正常', icon: '👍' },
-  { value: 'smelly', label: '臭', icon: '😖' },
-  { value: 'sour', label: '酸味', icon: '🍋' },
-  { value: 'abnormal', label: '異常', icon: '❗' },
+  { value: 'normal', label: '正常' },
+  { value: 'smelly', label: '臭' },
+  { value: 'sour', label: '酸味' },
+  { value: 'abnormal', label: '異常' },
 ]
 
 export const DIAPER_CONTENT: Choice<DiaperContent>[] = [
-  { value: 'pee', label: '只有尿尿', icon: '💧' },
-  { value: 'poop', label: '只有便便', icon: '💩' },
-  { value: 'both', label: '都有', icon: '💧💩' },
+  { value: 'pee', label: '只有尿尿' },
+  { value: 'poop', label: '只有便便' },
+  { value: 'both', label: '都有' },
 ]
 
 export const SLEEP_QUALITY: Choice<SleepQuality>[] = [
-  { value: 'good', label: '良好', icon: '😴' },
-  { value: 'restless', label: '不安穩', icon: '😣' },
-  { value: 'drowsy', label: '嗜睡', icon: '🥱' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'good', label: '良好' },
+  { value: 'restless', label: '不安穩' },
+  { value: 'drowsy', label: '嗜睡' },
+  { value: 'other', label: '其他' },
 ]
 
 export const TEMP_METHOD: Choice<TempMethod>[] = [
-  { value: 'forehead', label: '額溫', icon: '🙂' },
-  { value: 'ear', label: '耳溫', icon: '👂' },
-  { value: 'armpit', label: '腋溫', icon: '💪' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'forehead', label: '額溫' },
+  { value: 'ear', label: '耳溫' },
+  { value: 'armpit', label: '腋溫' },
+  { value: 'other', label: '其他' },
 ]
 
 export const MED_FORM: Choice<MedForm>[] = [
-  { value: 'liquid', label: '藥水', icon: '🧴' },
-  { value: 'powder', label: '藥粉', icon: '🥄' },
-  { value: 'suppository', label: '塞劑', icon: '💊' },
-  { value: 'ointment', label: '藥膏', icon: '🧻' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'liquid', label: '藥水' },
+  { value: 'powder', label: '藥粉' },
+  { value: 'suppository', label: '塞劑' },
+  { value: 'ointment', label: '藥膏' },
+  { value: 'other', label: '其他' },
 ]
 
 export const MOOD: Choice[] = [
-  { value: 'happy', label: '快樂', icon: '😄' },
-  { value: 'ok', label: '尚可', icon: '🙂' },
-  { value: 'crying', label: '哭鬧', icon: '😭' },
-  { value: 'bad', label: '不佳', icon: '😞' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'happy', label: '快樂' },
+  { value: 'ok', label: '尚可' },
+  { value: 'crying', label: '哭鬧' },
+  { value: 'bad', label: '不佳' },
+  { value: 'other', label: '其他' },
 ]
 
 export const HEALTH: Choice[] = [
-  { value: 'good', label: '良好', icon: '💚' },
-  { value: 'fever', label: '發燒', icon: '🤒' },
-  { value: 'vomit', label: '嘔吐', icon: '🤢' },
-  { value: 'cough', label: '咳嗽', icon: '😷' },
-  { value: 'runnyNose', label: '流鼻涕／鼻水', icon: '🤧' },
-  { value: 'diarrhea', label: '腹瀉', icon: '🚽' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'good', label: '良好' },
+  { value: 'fever', label: '發燒' },
+  { value: 'vomit', label: '嘔吐' },
+  { value: 'cough', label: '咳嗽' },
+  { value: 'runnyNose', label: '流鼻涕／鼻水' },
+  { value: 'diarrhea', label: '腹瀉' },
+  { value: 'other', label: '其他' },
 ]
 
 export const SEVERITY: Choice<Severity>[] = [
-  { value: 'mild', label: '輕微', icon: '🟢' },
-  { value: 'moderate', label: '中等', icon: '🟡' },
-  { value: 'severe', label: '嚴重', icon: '🔴' },
+  { value: 'mild', label: '輕微' },
+  { value: 'moderate', label: '中等' },
+  { value: 'severe', label: '嚴重' },
 ]
 
 export const SUPPLY_ITEM: Choice[] = [
-  { value: 'diaper', label: '尿布', icon: '🧷' },
-  { value: 'formula', label: '奶粉', icon: '🥛' },
-  { value: 'ricePowder', label: '米麥粉', icon: '🥣' },
-  { value: 'shampoo', label: '洗髮精', icon: '🧴' },
-  { value: 'bodywash', label: '沐浴乳', icon: '🧼' },
-  { value: 'lotion', label: '嬰兒乳液', icon: '🧴' },
-  { value: 'wipes', label: '濕紙巾', icon: '🧻' },
-  { value: 'other', label: '其他', icon: '➕' },
+  { value: 'diaper', label: '尿布' },
+  { value: 'formula', label: '奶粉' },
+  { value: 'ricePowder', label: '米麥粉' },
+  { value: 'shampoo', label: '洗髮精' },
+  { value: 'bodywash', label: '沐浴乳' },
+  { value: 'lotion', label: '嬰兒乳液' },
+  { value: 'wipes', label: '濕紙巾' },
+  { value: 'other', label: '其他' },
 ]
 
 export const SUPPLY_STATUS: Choice<SupplyStatus>[] = [
-  { value: 'pending', label: '待補充', icon: '📌' },
-  { value: 'notified', label: '已通知家長', icon: '📣' },
-  { value: 'done', label: '已補充', icon: '✅' },
+  { value: 'pending', label: '待補充' },
+  { value: 'notified', label: '已通知家長' },
+  { value: 'done', label: '已補充' },
 ]
 
 // ─────────────────────────── 查表小工具 ───────────────────────────
@@ -202,11 +197,6 @@ export function labelOf(list: Choice<string>[], value: string | undefined, other
   if (!found) return other || value
   if (value === 'other' && other) return other
   return found.label
-}
-
-export function iconOf(list: Choice<string>[], value: string | undefined): string {
-  if (!value) return ''
-  return list.find((c) => c.value === value)?.icon ?? ''
 }
 
 export function labelsOf(list: Choice<string>[], values: string[] | undefined, other?: string): string[] {
